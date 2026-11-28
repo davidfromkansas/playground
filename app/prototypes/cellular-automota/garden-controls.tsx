@@ -17,6 +17,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { controls, defaults } from "./data";
+import { FlowerPicker } from "./flower-picker";
 import type { Settings, Stats } from "./types";
 
 type Props = {
@@ -61,6 +62,10 @@ export function GardenControls(p: Props) {
           onCheckedChange={(reseed) => change({ ...settings, reseed })}
         />
       </label>
+      <FlowerPicker
+        value={settings.flowers}
+        change={(flowers) => change({ ...settings, flowers })}
+      />
       <div className="actions mt-4 flex flex-wrap">
         <Button aria-label={playLabel} onClick={() => setRunning(!running)}>
           <PlayIcon />
@@ -91,7 +96,7 @@ export function GardenControls(p: Props) {
   );
   return (
     <>
-      <aside className="control-panel absolute top-4 left-4 w-80 bg-card/90 backdrop-blur">
+      <aside className="control-panel absolute top-4 left-4 max-h-[calc(100dvh-2rem)] w-80 overflow-y-auto bg-card/90 backdrop-blur">
         <h2>Cellular Automota</h2>
         {fields}
       </aside>
@@ -111,7 +116,11 @@ export function GardenControls(p: Props) {
                 Controls
               </Button>
             </SheetTrigger>
-            <SheetContent side="bottom" aria-describedby={undefined}>
+            <SheetContent
+              side="bottom"
+              aria-describedby={undefined}
+              className="max-h-[85dvh] overflow-y-auto"
+            >
               <SheetTitle>Cellular Automota</SheetTitle>
               {fields}
             </SheetContent>

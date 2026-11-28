@@ -70,6 +70,7 @@ export class GardenScene {
     private opts: Options,
   ) {
     this.settings = settings;
+    this.board.allowed = [...settings.flowers].sort((x, y) => x - y);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -107,6 +108,7 @@ export class GardenScene {
   setSettings(s: Settings) {
     const resized = s.cellSize !== this.settings.cellSize;
     this.settings = s;
+    this.allowFlowers(s.flowers);
     if (resized) this.resize(this.width, this.height);
   }
 
@@ -152,10 +154,46 @@ export class GardenScene {
       this.rebuild(cols, rows);
   }
 
+  /**
+   * Limits which species can grow. Plants of a species that was just turned
+   * off change into an allowed one (a neighbour's if possible) and regrow,
+   * so the live pattern itself is untouched.
+   */
+  private allowFlowers(list: number[]) {
+    const b = this.board;
+    const allowed = [...list].sort((x, y) => x - y);
+    if (allowed.join() === b.allowed.join()) return;
+    b.allowed = allowed;
+    const ok = new Set(allowed);
+    const now = performance.now();
+    for (let i = 0; i < b.alive.length; i++) {
+      if (!b.alive[i] || ok.has(b.kind[i])) continue;
+      b.kind[i] = this.neighbourKind(i, ok) ?? b.pick();
+      this.bornAt[i] = now + (this.reduced ? 0 : hash(i, now) * 300);
+    }
+    this.dirty = true;
+  }
+
+  /** Species of an allowed live neighbour, if any. */
+  private neighbourKind(i: number, ok?: Set<number>) {
+    const b = this.board;
+    const c = i % b.cols;
+    const r = Math.floor(i / b.cols);
+    for (let d = 0; d < 8; d++) {
+      const j = b.index(
+        c + [-1, 0, 1, -1, 1, -1, 0, 1][d],
+        r + [-1, -1, -1, 0, 0, 1, 1, 1][d],
+      );
+      if (b.alive[j] && (!ok || ok.has(b.kind[j]))) return b.kind[j];
+    }
+    return undefined;
+  }
+
   private rebuild(cols: number, rows: number) {
     const old = this.board;
     const fresh = old.cols === 1;
     this.board = new Board(cols, rows, SPECIES_COUNT);
+    this.board.allowed = old.allowed;
     this.bornAt = new Float32Array(cols * rows).fill(-1e9);
     this.diedAt = new Float32Array(cols * rows).fill(-1e9);
     if (!fresh)
@@ -384,16 +422,9 @@ export class GardenScene {
     const now = performance.now();
     const b = this.board;
     if (alive) {
-      const c = i % b.cols;
-      const r = Math.floor(i / b.cols);
-      let kind = Math.floor(Math.random() * SPECIES_COUNT);
-      for (let d = 0; d < 8; d++) {
-        const j = b.index(
-          c + [-1, 0, 1, -1, 1, -1, 0, 1][d],
-          r + [-1, -1, -1, 0, 0, 1, 1, 1][d],
-        );
-        if (b.alive[j]) kind = b.kind[j];
-      }
+      const near = this.neighbourKind(i);
+      const kind =
+        near !== undefined && b.allowed.includes(near) ? near : b.pick();
       b.alive[i] = 1;
       b.kind[i] = kind;
       this.bornAt[i] = now;

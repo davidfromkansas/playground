@@ -14,7 +14,9 @@ export default function CellularAutomota() {
   useEffect(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
-      if (isSettings(stored)) setSettings(stored);
+      // Older saves have no flower list; they get every flower.
+      const full = stored && { flowers: defaults.flowers, ...stored };
+      if (isSettings(full)) setSettings(full);
     } catch {
       /* Defaults also work with restricted storage. */
     }

@@ -2,13 +2,20 @@
 export class Board {
   alive: Uint8Array;
   kind: Uint8Array;
+  /** Species that may appear; new random picks only come from here. */
+  allowed: number[];
   constructor(
     public cols: number,
     public rows: number,
     public kinds: number,
   ) {
+    this.allowed = Array.from({ length: kinds }, (_, i) => i);
     this.alive = new Uint8Array(cols * rows);
     this.kind = new Uint8Array(cols * rows);
+  }
+  /** A random allowed species. */
+  pick(rand = Math.random) {
+    return this.allowed[Math.floor(rand() * this.allowed.length)];
   }
   index(c: number, r: number) {
     const { cols, rows } = this;
@@ -20,7 +27,7 @@ export class Board {
     const anchors = Array.from({ length: 12 }, () => [
       rand() * this.cols,
       rand() * this.rows,
-      Math.floor(rand() * this.kinds),
+      this.pick(rand),
     ]);
     for (let r = 0; r < this.rows; r++)
       for (let c = 0; c < this.cols; c++) {
@@ -31,7 +38,7 @@ export class Board {
           const d = (x - c) ** 2 + (y - r) ** 2;
           if (d < bestD) [bestD, best] = [d, k];
         }
-        this.kind[i] = rand() < 0.15 ? Math.floor(rand() * this.kinds) : best;
+        this.kind[i] = rand() < 0.15 ? this.pick(rand) : best;
         this.alive[i] = rand() < density ? 1 : 0;
       }
   }
@@ -40,7 +47,7 @@ export class Board {
     for (let n = 0; n < count; n++) {
       const c = Math.floor(rand() * this.cols);
       const r = Math.floor(rand() * this.rows);
-      const k = Math.floor(rand() * this.kinds);
+      const k = this.pick(rand);
       for (let dr = -2; dr <= 2; dr++)
         for (let dc = -2; dc <= 2; dc++)
           if (rand() < 0.45) {
@@ -87,7 +94,7 @@ export class Board {
           let top = 0;
           for (let k = 1; k < this.kinds; k++)
             if (votes[k] > votes[top]) top = k;
-          nextKind[i] = rand() < 0.03 ? Math.floor(rand() * this.kinds) : top;
+          nextKind[i] = rand() < 0.03 ? this.pick(rand) : top;
         }
       }
     this.alive = next;

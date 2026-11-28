@@ -5,7 +5,27 @@ export const defaults: Settings = {
   cellSize: 44,
   density: 28,
   reseed: true,
+  flowers: Array.from({ length: 16 }, (_, i) => i),
 };
+/** Species names, in the order species.ts builds them. */
+export const flowerNames = [
+  "Sunflower",
+  "Tulip",
+  "Rose",
+  "Lotus",
+  "Orchid",
+  "Daisy",
+  "Poppy",
+  "Lily",
+  "Bird of paradise",
+  "Iris",
+  "Dahlia",
+  "Peony",
+  "Hibiscus",
+  "Gerbera",
+  "Protea",
+  "Chrysanthemum",
+] as const;
 export const controls = [
   { key: "speed", label: "Generations / sec", min: 1, max: 10 },
   { key: "cellSize", label: "Plot size", min: 30, max: 80 },
@@ -14,8 +34,12 @@ export const controls = [
 export function isSettings(value: unknown): value is Settings {
   if (!value || typeof value !== "object") return false;
   const v = value as Settings;
+  const f = v.flowers;
   return (
     typeof v.reseed === "boolean" &&
+    Array.isArray(f) &&
+    f.length > 0 &&
+    f.every((k) => Number.isInteger(k) && k >= 0 && k < flowerNames.length) &&
     controls.every((c) => {
       const n = v[c.key];
       return Number.isInteger(n) && n >= c.min && n <= c.max;

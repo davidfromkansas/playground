@@ -7,7 +7,7 @@ Conway's Game of Life fills the whole screen as a 3D garden. Live squares are on
 ## Architecture
 
 ```text
-Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, reseed)
+Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, reseed, flowers)
               |                                  |            \
               v                                  v             v
         GardenScene  <---------------------------+        localStorage
@@ -28,6 +28,7 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - `GardenScene` owns the board and the three.js scene. React talks to it through `setSettings`, `setRunning`, `setTheme`, `step`, `randomize`, `clear` and `paint`.
 - Grid size comes from the screen: the camera looks down at 45° and each cell is stretched in depth so it shows as a square. Columns = width / plot size (rounded) and rows = height / cell width (rounded); the camera frame is set to exactly that many cells, so the visible grid is the whole board. The rules wrap around, so anything leaving one edge reappears on the opposite edge. Cells may be a few percent off square to fit exactly. Resizing keeps the overlapping part of the garden.
 - Rules: a live cell with 2 or 3 neighbours survives, an empty cell with exactly 3 is born. A newborn takes the most common species among its three parents, with a 3% chance of a random species, so colonies keep their colour.
+- Flowers checklist: every species can be switched on or off (at least one stays on); the choice is saved with the other settings. Seeding, reseeding, random mutation and tap-to-plant only pick switched-on species. Turning a species off changes its live plants into an allowed species (a neighbour's when possible) and they regrow, so the live pattern is untouched. Saves from before the checklist get every flower.
 - When "Reseed when the garden stalls" is on, a repeating or nearly empty board for three generations gets a few random clusters sprinkled in.
 - Tap or drag on the grass to plant. Starting a drag on a plant removes plants instead. Letting go sends a pulse through the grid in the stroke's shape.
 - Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula in their own shader.
@@ -60,6 +61,7 @@ Malformed or unavailable storage uses defaults and write failures keep settings 
 - `grass.ts` builds the blade geometry and the wind shader material.
 - `garden-scene.ts` builds the three.js scene, runs generations and animates plants.
 - `garden-view.tsx` mounts the canvas and handles tap-to-plant.
+- `flower-picker.tsx` renders the flower on/off checklist.
 - `flower-counter.tsx` renders the top-right flower count.
 - `garden-controls.tsx` renders the desktop card and mobile sheet.
 - `metadata.json` describes the gallery entry.

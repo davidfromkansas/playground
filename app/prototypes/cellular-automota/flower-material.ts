@@ -75,7 +75,10 @@ vec4 mvPosition = vec4( transformed, 1.0 );
   gl_Position = projectionMatrix * mvPosition;
 `;
 
-function patch(shader: THREE.WebGLProgramParametersWithUniforms, uniforms: object) {
+function patch(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  uniforms: object,
+) {
   Object.assign(shader.uniforms, uniforms);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", "#include <common>\n" + head)
