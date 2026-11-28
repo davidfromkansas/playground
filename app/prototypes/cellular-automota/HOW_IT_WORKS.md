@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Conway's Game of Life fills the whole screen as a 3D garden. Live squares are one of ten realistic 3D flower species (sunflower, tulip, rose, forget-me-not, lavender, daisy, poppy, lily, hydrangea, marigold) that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
+Conway's Game of Life fills the whole screen as a 3D garden. Live squares are one of ten realistic 3D flower species (sunflower, tulip, rose, lotus, orchid, daisy, poppy, lily, bird of paradise, iris), chosen to be famous, easy to tell apart and never green enough to blend into the lawn, that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
 
 ## Architecture
 
