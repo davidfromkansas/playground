@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { flowerColors as C } from "./data";
 
 /**
- * Ten flower models built from smooth, curved petal and leaf surfaces.
+ * Sixteen flower models built from smooth, curved petal and leaf surfaces.
  * Units: one cell is 1 wide; plants stand on y = 0 and fit inside a 0.45 radius.
  *
  * Besides position and colour, every vertex carries:
@@ -650,7 +650,180 @@ function iris(): FlowerModel {
   return b.done("Iris", 1.45);
 }
 
-/** Builds all ten flower models. Call once on the client. */
+/** Leaves along a short stem, shared by the big-headed garden flowers. */
+function foliage(b: Builder, h: number, count = 3) {
+  for (let i = 0; i < count; i++)
+    leaf(b, [0, 0.08 + (i * h * 0.5) / count, 0], i * 2.4 + 0.3, 0.17, 0.07, 0.35, -0.7, { shape: ovate });
+}
+
+function dahlia(): FlowerModel {
+  const b = new Builder();
+  const R = rng(11);
+  stem(b, 0.5, 0.014, 0.03);
+  foliage(b, 0.5);
+  const fire = ramp([0, C.dahliaDeep], [0.55, C.dahlia], [1, C.dahliaTip]);
+  b.with(tilt([0, 0.52, 0], 0.45), () => {
+    for (let ring = 0; ring < 9; ring++) {
+      const f = ring / 8;
+      const n = 8 + ring * 3;
+      for (let i = 0; i < n; i++) {
+        const az = (i * TAU) / n + ring * GOLDEN;
+        const r = 0.006 + ring * 0.014;
+        petal(b, [Math.cos(az) * r, (8 - ring) * 0.006, Math.sin(az) * r], az, {
+          len: 0.05 + ring * 0.012, wid: 0.045 + ring * 0.003, tilt: 1.3 - f * 1.3,
+          curl: 0.1, cup: 0.7, shape: lance, nu: 5, nv: 4,
+          color: (t, s) => scale(fire(t), 0.8 + 0.2 * f + 0.06 * (1 - s * s)),
+          rand: ring > 5 ? R() : 0, pivot: [0, 0, 0],
+        });
+      }
+    }
+  });
+  return b.done("Dahlia", 0.92);
+}
+
+function peony(): FlowerModel {
+  const b = new Builder();
+  const R = rng(12);
+  stem(b, 0.46, 0.014, 0.03);
+  foliage(b, 0.46);
+  const pink = ramp([0, C.peonyDeep], [0.5, C.peony], [1, C.peonyLight]);
+  b.with(tilt([0, 0.48, 0], 0.4), () => {
+    // Broad guard petals around a fluffy, ruffled centre.
+    for (let i = 0; i < 7; i++) {
+      const az = (i * TAU) / 7;
+      petal(b, [Math.cos(az) * 0.03, 0, Math.sin(az) * 0.03], az, {
+        len: 0.17, wid: 0.17, tilt: 0.35, curl: 0.55, cup: 0.45, wave: 0.04, waveN: 3,
+        shape: round, nu: 6, nv: 6, rand: R(), pivot: [0, 0, 0],
+        color: (t, s) => scale(pink(t), 0.92 + 0.08 * (1 - s * s)),
+      });
+    }
+    for (let k = 0; k < 46; k++) {
+      const az = k * GOLDEN;
+      const r = 0.012 + (k / 46) * 0.07;
+      petal(b, [Math.cos(az) * r, 0.03 + (1 - k / 46) * 0.04, Math.sin(az) * r], az, {
+        len: 0.07 + R() * 0.02, wid: 0.08, tilt: 1.35 - (k / 46) * 0.6, curl: 0.5, cup: 0.6,
+        wave: 0.12, waveN: 3, shape: round, nu: 4, nv: 4, rand: 0, pivot: [0, 0, 0],
+        color: (t) => scale(pink(0.35 + t * 0.65), 0.95 - (1 - k / 46) * 0.12),
+      });
+    }
+  });
+  return b.done("Peony", 1.35);
+}
+
+function hibiscus(): FlowerModel {
+  const b = new Builder();
+  const R = rng(13);
+  stem(b, 0.42, 0.013, 0.03);
+  foliage(b, 0.42);
+  const petalC = ramp([0, C.hibEye], [0.2, C.hibEye], [0.38, C.hibDeep], [1, C.hib]);
+  b.with(tilt([0, 0.44, 0], 0.6), () => {
+    for (let i = 0; i < 5; i++) {
+      const az = (i * TAU) / 5;
+      petal(b, [0, 0, 0], az, {
+        len: 0.21, wid: 0.21, tilt: 0.45, curl: -0.15, cup: 0.15, wave: 0.05, waveN: 4,
+        shape: round, nu: 7, nv: 6, rand: R(),
+        color: (t, s) => scale(petalC(t), 0.9 + 0.1 * (1 - s * s)),
+      });
+    }
+    // The long staminal column, tipped with pollen and red stigma pads.
+    const col = (t: number): V3 => [0, 0.01 + t * 0.17, t * 0.05];
+    tube(b, col, (t) => 0.006 * (1 - 0.4 * t), (t) => scale(rgb(C.hibColumn), 0.9 + 0.1 * t),
+      { n: 4, segs: 5, part: BLOOM, pivot: [0, 0, 0] });
+    dome(b, [0, 0.12, 0.035], 0.018, 0.02, (u, a) => (Math.sin(a * 9) > 0 ? rgb(C.hibPollen) : rgb(C.hibColumn)), 0.3);
+    dome(b, [0, 0.175, 0.05], 0.012, 0.008, () => rgb(C.hibEye));
+  });
+  return b.done("Hibiscus");
+}
+
+function gerbera(): FlowerModel {
+  const b = new Builder();
+  const R = rng(14);
+  stem(b, 0.46, 0.011, 0.02);
+  for (let i = 0; i < 5; i++)
+    leaf(b, [0, 0.01, 0], (i * TAU) / 5, 0.17, 0.06, 0.3, -0.3, { wave: 0.12, waveN: 5 });
+  const ray = ramp([0, C.gerberaDeep], [0.3, C.gerbera], [1, C.gerberaTip]);
+  b.with(tilt([0, 0.47, 0], 0.5), () => {
+    for (let ring = 0; ring < 2; ring++)
+      for (let i = 0; i < 22; i++) {
+        const az = (i * TAU) / 22 + (ring * Math.PI) / 22;
+        petal(b, [Math.cos(az) * 0.055, -ring * 0.004, Math.sin(az) * 0.055], az, {
+          len: 0.17 - ring * 0.02, wid: 0.04, tilt: 0.05 + ring * 0.15, curl: -0.1, cup: 0.25,
+          shape: strap, nu: 6, nv: 2, rand: R(), pivot: [0, 0, 0],
+          color: (t, s) => scale(ray(t), 0.9 + 0.1 * (1 - s * s) - ring * 0.08),
+        });
+      }
+    // Short inner fringe, then a dark green-gold eye.
+    for (let i = 0; i < 30; i++) {
+      const az = i * GOLDEN * 3;
+      petal(b, [Math.cos(az) * 0.042, 0.006, Math.sin(az) * 0.042], az, {
+        len: 0.03, wid: 0.012, tilt: 0.7, curl: 0.2, shape: strap, nu: 2, nv: 1,
+        color: () => rgb(C.gerberaFringe), pivot: [0, 0, 0],
+      });
+    }
+    const eye = ramp([0, C.gerberaEyeDark], [0.7, C.gerberaEye], [1, C.gerberaFringe]);
+    dome(b, [0, 0, 0], 0.048, 0.02, (u, a) => scale(eye(u), 0.85 + 0.2 * Math.sin(a * 21 + u * 30)), 0.05);
+  });
+  return b.done("Gerbera");
+}
+
+function protea(): FlowerModel {
+  const b = new Builder();
+  const R = rng(15);
+  stem(b, 0.42, 0.016, 0.02);
+  for (let i = 0; i < 6; i++)
+    leaf(b, [0, 0.1 + i * 0.045, 0], i * 2.1, 0.12, 0.04, 0.9, -0.4, {
+      shape: lance, color: leafColor(C.proteaLeafDark, C.proteaLeaf),
+    });
+  const bract = ramp([0, C.proteaDeep], [0.6, C.protea], [1, C.proteaTip]);
+  b.with(tilt([0, 0.44, 0], 0.35), () => {
+    const rings = [
+      [10, 0.07, 0.13, 0.06, 0.55, 0.45],
+      [12, 0.06, 0.17, 0.055, 0.85, 0.35],
+      [12, 0.05, 0.19, 0.05, 1.1, 0.25],
+    ];
+    rings.forEach(([n, r, len, wid, tl, curl], ring) => {
+      for (let i = 0; i < n; i++) {
+        const az = (i * TAU) / n + ring * 0.3;
+        petal(b, [Math.cos(az) * r, 0.004 * ring, Math.sin(az) * r], az, {
+          len: len * (0.92 + R() * 0.14), wid, tilt: tl, curl, cup: 0.55, shape: lance, nu: 6, nv: 3,
+          rand: ring === 0 ? R() : 0, pivot: [0, 0, 0],
+          color: (t, s) => scale(bract(t), 0.88 + 0.12 * (1 - s * s)),
+        });
+      }
+    });
+    // Silvery, furry centre cone.
+    dome(b, [0, 0, 0], 0.07, 0.09, (u, a) =>
+      scale(ramp([0, C.proteaFluffTip], [1, C.proteaFluff])(u), 0.85 + 0.15 * Math.sin(a * 23 + u * 40)), 0.08);
+  });
+  return b.done("Protea", 1.45);
+}
+
+function chrysanthemum(): FlowerModel {
+  const b = new Builder();
+  const R = rng(16);
+  stem(b, 0.46, 0.012, 0.03);
+  for (let i = 0; i < 4; i++)
+    leaf(b, [0, 0.1 + i * 0.08, 0], i * 2.3, 0.15, 0.06, 0.4, -0.6, { wave: 0.25, waveN: 6 });
+  const lilac = ramp([0, C.mumDeep], [0.5, C.mum], [1, C.mumTip]);
+  b.with(tilt([0, 0.48, 0], 0.45), () => {
+    for (let ring = 0; ring < 10; ring++) {
+      const f = ring / 9;
+      const n = 10 + ring * 4;
+      for (let i = 0; i < n; i++) {
+        const az = (i * TAU) / n + ring * GOLDEN;
+        const r = 0.004 + ring * 0.011;
+        petal(b, [Math.cos(az) * r, (9 - ring) * 0.007, Math.sin(az) * r], az, {
+          len: 0.06 + ring * 0.011, wid: 0.022, tilt: 1.4 - f * 1.5, curl: 0.25, cup: 0.8,
+          shape: strap, nu: 4, nv: 2, rand: ring > 6 ? R() : 0, pivot: [0, 0, 0],
+          color: (t) => scale(lilac(t), 0.78 + 0.22 * f),
+        });
+      }
+    }
+  });
+  return b.done("Chrysanthemum", 0.9);
+}
+
+/** Builds all flower models. Call once on the client. */
 export function buildFlowers(): FlowerModel[] {
   return [
     sunflower(),
@@ -663,6 +836,12 @@ export function buildFlowers(): FlowerModel[] {
     lily(),
     birdOfParadise(),
     iris(),
+    dahlia(),
+    peony(),
+    hibiscus(),
+    gerbera(),
+    protea(),
+    chrysanthemum(),
   ];
 }
-export const SPECIES_COUNT = 10;
+export const SPECIES_COUNT = 16;

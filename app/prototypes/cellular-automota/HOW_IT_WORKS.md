@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Conway's Game of Life fills the whole screen as a 3D garden. Live squares are one of ten realistic 3D flower species (sunflower, tulip, rose, lotus, orchid, daisy, poppy, lily, bird of paradise, iris), chosen to be famous, easy to tell apart and never green enough to blend into the lawn, that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
+Conway's Game of Life fills the whole screen as a 3D garden. Live squares are one of sixteen realistic 3D flower species (sunflower, tulip, rose, lotus, orchid, daisy, poppy, lily, bird of paradise, iris, dahlia, peony, hibiscus, gerbera, protea, chrysanthemum), chosen to be famous, easy to tell apart and never green enough to blend into the lawn, that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
 
 ## Architecture
 
@@ -53,7 +53,7 @@ Malformed or unavailable storage uses defaults and write failures keep settings 
 - `page.tsx` owns state and persistence.
 - `types.ts` and `data.ts` define settings, bounds, defaults and the scene palette.
 - `life.ts` is the pure Game of Life board with species inheritance.
-- `species.ts` builds the ten flower models procedurally from smooth curved petal, leaf, stem and seed-head surfaces with colour gradients (about 1,000 to 4,000 triangles each). Colours live in `data.ts`.
+- `species.ts` builds the sixteen flower models procedurally from smooth curved petal, leaf, stem and seed-head surfaces with colour gradients (about 1,000 to 4,000 triangles each). Colours live in `data.ts`.
 - `flower-material.ts` is the flower material: lit, double-sided petals with a soft glow, plus a vertex shader that runs growth, wilting and wind per plant on the GPU.
 - `grid-lines.ts` builds the grid-line shader and its stroke-distance texture.
 - `pulse-field.ts` computes distances from a stroke for the pulse.

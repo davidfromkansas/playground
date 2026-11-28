@@ -16,8 +16,8 @@ export class Board {
   }
   randomize(density: number, rand = Math.random) {
     this.alive.fill(0);
-    // Seed species in patches so colonies of one plant form naturally.
-    const anchors = Array.from({ length: 8 }, () => [
+    // Seed species in patches (12 random anchors) so colonies of one plant form naturally.
+    const anchors = Array.from({ length: 12 }, () => [
       rand() * this.cols,
       rand() * this.rows,
       Math.floor(rand() * this.kinds),
