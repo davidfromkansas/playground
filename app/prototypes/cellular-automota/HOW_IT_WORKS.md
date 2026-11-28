@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Conway's Game of Life fills the whole screen as a 3D voxel garden. Live squares are one of ten voxel flower species (sunflower, tulip, rose, forget-me-not, lavender, daisy, poppy, lily, hydrangea, marigold) that grow up from the ground when born and wilt into the grass when they die. Empty squares are grass.
+Conway's Game of Life fills the whole screen as a 3D voxel garden. Live squares are one of ten voxel flower species (sunflower, tulip, rose, forget-me-not, lavender, daisy, poppy, lily, hydrangea, marigold) that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
 
 ## Architecture
 
@@ -29,7 +29,8 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - Rules: a live cell with 2 or 3 neighbours survives, an empty cell with exactly 3 is born. A newborn takes the most common species among its three parents, with a 3% chance of a random species, so colonies keep their colour.
 - When "Reseed when the garden stalls" is on, a repeating or nearly empty board for three generations gets a few random clusters sprinkled in.
 - Tap or drag on the grass to plant. Starting a drag on a plant removes plants instead.
-- Birth: voxels scale up from the ground in height order. Death: voxels turn brown from the top down, then shrink and sink. Plants sway slightly. With reduced motion, changes are instant and nothing sways.
+- Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula on the CPU.
+- Birth: voxels scale up from the ground in height order. Death: voxels turn brown from the top down, then shrink and sink. With reduced motion, changes are instant and the wind stops.
 - Desktop shows a floating control card. Under 720px it becomes a Play button and a bottom sheet. The scene follows the global theme: day light in light mode, cool moonlight in dark mode.
 - No network requests, model calls or API routes.
 
@@ -43,14 +44,15 @@ CellularAutomota renders GardenView (canvas + GardenScene) and GardenControls (d
 
 ## Error Handling
 
-Malformed or unavailable storage uses defaults and write failures keep settings in memory. If WebGL cannot start, a message stays visible instead of the canvas. Voxel counts are capped per board so very large screens cannot exhaust memory.
+Malformed or unavailable storage uses defaults and write failures keep settings in memory. If WebGL cannot start, a message stays visible instead of the canvas. Voxel counts are capped per board (about 70 per cell, 400k total) so very large screens cannot exhaust memory.
 
 ## File Structure
 
 - `page.tsx` owns state and persistence.
 - `types.ts` and `data.ts` define settings, bounds, defaults and the scene palette.
 - `life.ts` is the pure Game of Life board with species inheritance.
-- `species.ts` defines the ten voxel flower models.
+- `species.ts` builds the ten voxel flower models procedurally on a 12-voxel-per-cell grid (about 100 to 260 voxels each).
+- `grass.ts` builds the blade geometry and the wind shader material.
 - `garden-scene.ts` builds the three.js scene, runs generations and animates plants.
 - `garden-view.tsx` mounts the canvas and handles tap-to-plant.
 - `garden-controls.tsx` renders the desktop card and mobile sheet.

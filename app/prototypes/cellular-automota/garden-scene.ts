@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { Board } from "./life";
 import { maxVoxels, species } from "./species";
+import { bladeGeometry, windMaterial } from "./grass";
 import { scene as palette } from "./data";
 import type { Settings, Stats } from "./types";
 
 const TILT = (45 * Math.PI) / 180;
-const U = 1 / 6; // One voxel is a sixth of a cell.
-const BLADES = 4;
+const U = 1 / 12; // One voxel is a twelfth of a cell.
+// Average voxels drawn per cell; enough for a dense garden without huge buffers on big screens.
+const BUDGET = 70;
 // Cells are stretched in depth so they look square on screen after the camera tilt.
 const DEPTH = 1 / Math.sin(TILT);
 
@@ -45,6 +47,9 @@ export class GardenScene {
   private material = new THREE.MeshLambertMaterial();
   private tiles?: THREE.InstancedMesh;
   private blades?: THREE.InstancedMesh;
+  private bladeShape = bladeGeometry();
+  private wind = windMaterial();
+  private perCell = 24;
   private plants?: THREE.InstancedMesh;
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -63,6 +68,8 @@ export class GardenScene {
   private settings: Settings;
   private running = true;
   private reduced = false;
+  /** With reduced motion nothing moves between changes, so frames are drawn only when needed. */
+  private dirty = true;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -84,6 +91,7 @@ export class GardenScene {
   }
 
   setTheme(dark: boolean) {
+    this.dirty = true;
     const l = dark ? palette.light.dark : palette.light.light;
     this.hemi.color.setHex(l.sky);
     this.hemi.groundColor.setHex(l.ground);
@@ -135,6 +143,7 @@ export class GardenScene {
       );
     cam.lookAt(target);
     cam.updateProjectionMatrix();
+    this.dirty = true;
     if (cols !== this.board.cols || rows !== this.board.rows)
       this.rebuild(cols, rows);
   }
@@ -158,8 +167,25 @@ export class GardenScene {
     }
     const n = cols * rows;
     this.tiles = this.instanced(n, false, true);
-    this.blades = this.instanced(n * BLADES, true, true);
-    this.plants = this.instanced(n * Math.min(maxVoxels, 34), true, true);
+    // Keep the lawn dense on phones without overloading very large screens.
+    this.perCell = Math.max(10, Math.min(48, Math.round(36000 / n)));
+    this.blades = new THREE.InstancedMesh(
+      this.bladeShape,
+      this.wind.material,
+      n * this.perCell,
+    );
+    this.blades.instanceColor = new THREE.InstancedBufferAttribute(
+      new Float32Array(n * this.perCell * 3),
+      3,
+    );
+    this.blades.receiveShadow = true;
+    this.blades.frustumCulled = false;
+    this.scene.add(this.blades);
+    this.plants = this.instanced(
+      Math.min(n * Math.min(maxVoxels, BUDGET), 400_000),
+      true,
+      true,
+    );
     this.layoutGrass();
     const reach = Math.max(cols, rows) * 0.75 + 4;
     Object.assign(this.sun.shadow.camera, {
@@ -211,26 +237,29 @@ export class GardenScene {
     const n = this.board.cols * this.board.rows;
     for (let i = 0; i < n; i++) {
       const [x, z] = this.center(i);
-      m.makeScale(0.98, 0.24, DEPTH - 0.02).setPosition(x, -0.12, z);
+      m.makeScale(0.985, 0.24, DEPTH - 0.015).setPosition(x, -0.12, z);
       tiles.setMatrixAt(i, m);
       c.setHex(
         palette.grass[Math.floor(hash(i, 1) * palette.grass.length)],
       ).multiplyScalar(0.94 + hash(i, 2) * 0.12);
       tiles.setColorAt(i, c);
-      for (let b = 0; b < BLADES; b++) {
-        const bx = Math.floor(hash(i, 10 + b) * 5) - 2;
-        const bz = Math.floor(hash(i, 20 + b) * 5) - 2;
-        const h = hash(i, 30 + b) < 0.35 ? 2 : 1;
-        m.makeScale(U * 0.7, U * h, U * 0.7).setPosition(
-          x + bx * U,
-          (h * U) / 2,
-          z + bz * U * DEPTH,
-        );
-        blades.setMatrixAt(i * BLADES + b, m);
+      for (let b = 0; b < this.perCell; b++) {
+        const k = i * this.perCell + b;
+        const h = 0.24 + hash(k, 31) * 0.2;
+        const lean = (hash(k, 32) - 0.5) * 0.5;
+        m.makeRotationY(hash(k, 33) * Math.PI * 2)
+          .multiply(new THREE.Matrix4().makeRotationX(lean))
+          .scale(new THREE.Vector3(1, h, 1))
+          .setPosition(
+            x + (hash(k, 34) - 0.5),
+            0,
+            z + (hash(k, 35) - 0.5) * DEPTH,
+          );
+        blades.setMatrixAt(k, m);
         c.setHex(
-          palette.blade[Math.floor(hash(i, 40 + b) * palette.blade.length)],
-        );
-        blades.setColorAt(i * BLADES + b, c);
+          palette.blade[Math.floor(hash(k, 36) * palette.blade.length)],
+        ).multiplyScalar(0.9 + hash(k, 37) * 0.2);
+        blades.setColorAt(k, c);
       }
     }
     for (const mesh of [tiles, blades]) {
@@ -342,6 +371,7 @@ export class GardenScene {
   }
 
   private report() {
+    this.dirty = true;
     this.opts.onStats({
       generation: this.generation,
       population: this.board.population(),
@@ -360,6 +390,10 @@ export class GardenScene {
         this.step();
       }
     }
+    this.wind.uniforms.uTime.value = now / 1000;
+    this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
+    if (this.reduced && !this.dirty) return;
+    this.dirty = false;
     this.drawPlants(now, Math.min(900, interval * 0.95));
     this.renderer.render(this.scene, this.camera);
   }
@@ -394,8 +428,11 @@ export class GardenScene {
       const rot = Math.floor(hash(i, 7) * 4);
       const shade = 0.9 + hash(i, 8) * 0.2;
       const phase = hash(i, 9) * 6.28;
-      const sx = Math.sin(t * 1.3 + phase) * 0.03 * U * sway;
-      const sz = Math.cos(t * 1.1 + phase) * 0.02 * U * sway;
+      // Same rolling gusts as the grass shader, so flowers lean with the lawn.
+      const gust = Math.sin(cx * 0.45 + cz * 0.3 - t * 1.4) * 0.5 + 0.5;
+      const lean = (gust * gust * 1.2 + 0.25) * 0.005 * sway;
+      const sx = lean + Math.sin(t * 2.1 + phase) * 0.001 * sway;
+      const sz = lean * 0.45;
       for (let v = 0; v < vox.length && n < cap; v++) {
         const [vx, vy, vz] = vox[v];
         const h = vy / top;
@@ -449,6 +486,8 @@ export class GardenScene {
     cancelAnimationFrame(this.frame);
     for (const m of [this.tiles, this.blades, this.plants]) m?.dispose();
     this.box.dispose();
+    this.bladeShape.dispose();
+    this.wind.material.dispose();
     this.material.dispose();
     this.renderer.dispose();
   }

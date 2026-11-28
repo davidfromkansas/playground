@@ -24,8 +24,8 @@ export function isSettings(value: unknown): value is Settings {
 }
 /** Scene palette. WebGL materials need literal colors, so they live here. */
 export const scene = {
-  grass: [0x5f9e3a, 0x6aab41, 0x568f34, 0x74b548],
-  blade: [0x7fc24f, 0x8fd05a, 0x6db343],
+  grass: [0x3d7426, 0x447d2a, 0x3a6e24, 0x4a852e],
+  blade: [0x7cc447, 0x8fd055, 0x6ab83d, 0xa2d860, 0x5ea935],
   soil: 0x6b4a2b,
   wilt: 0x8a6a3c,
   light: {
