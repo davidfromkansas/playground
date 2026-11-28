@@ -3,7 +3,7 @@
   "description": "Conway's Game of Life as a full-screen voxel garden. Ten detailed voxel flower species bloom, spread and wilt across a lawn of swaying grass.",
   "tags": ["Simulation", "3D"],
   "createdAt": "2026-11-28",
-  "updatedAt": "2026-11-28T19:25:00Z",
+  "updatedAt": "2026-11-28T19:22:00Z",
   "hidden": false,
   "public": false
 }

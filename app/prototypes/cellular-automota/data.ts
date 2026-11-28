@@ -29,8 +29,8 @@ export const scene = {
   soil: 0x6b4a2b,
   wilt: 0x8a6a3c,
   grid: {
-    dark: { color: 0x5ff6ff, strength: 0.85 },
-    light: { color: 0xd8fff6, strength: 0.5 },
+    dark: { color: 0x5ff6ff, strength: 0.425 },
+    light: { color: 0xd8fff6, strength: 0.25 },
   },
   light: {
     light: {
