@@ -41,14 +41,13 @@ function hash2(a: number, b: number) {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
-/** Smooth 1D noise (0..4 px) along a bed edge, so edges wobble naturally. */
+/**
+ * Edge roughness (1..3 px) along a bed edge: the same small, even raggedness
+ * on every side, in two-pixel chunks like hand-dug soil.
+ */
 function wobble(t: number, line: number) {
-  const k = Math.floor(t / 5);
-  const f = t / 5 - k;
-  const e = f * f * (3 - 2 * f);
-  const a = hash2(k, line);
-  const b = hash2(k + 1, line);
-  return Math.floor((a + (b - a) * e) * 4.2 + hash2(t, line + 7) * 0.8);
+  const h = hash2(t >> 1, line);
+  return h < 0.42 ? 1 : h < 0.88 ? 2 : 3;
 }
 const at = (r: () => number, lo: number, hi: number) =>
   lo + Math.floor(r() * (hi - lo + 1));
@@ -232,7 +231,9 @@ export class PixelGround {
         if (soil >= 3) continue;
         const h = hash2(gx + x, gy + y);
         if (soil < 0) {
-          if (tilled)
+          // A loose fringe of crumbs just outside the edge.
+          if (soil >= -1 && h < 0.35) put(img, x, y, P.soilSpeck);
+          else if (tilled)
             put(
               img,
               x,
