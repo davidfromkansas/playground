@@ -57,7 +57,7 @@ export function windMaterial() {
   float tip = position.y * position.y;
   float gust = sin(root.x * 0.45 + root.y * 0.3 - uTime * 1.4) * 0.5 + 0.5;
   float flutter = sin(uTime * 3.1 + root.x * 7.3 + root.y * 5.1) * 0.35;
-  float push = (gust * gust * 1.2 + flutter + 0.25) * tip * uAmp * 0.12;
+  float push = (gust * gust * 1.2 + flutter + 0.25) * tip * uAmp * 0.06;
   mvPosition.x += push;
   mvPosition.z += push * 0.45;
   mvPosition.y -= abs(push) * 0.25;

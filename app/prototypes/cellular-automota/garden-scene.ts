@@ -213,8 +213,8 @@ export class GardenScene {
     }
     const n = cols * rows;
     this.tiles = this.instanced(n, false, true);
-    // Keep the lawn dense on phones without overloading very large screens.
-    this.perCell = Math.max(10, Math.min(48, Math.round(36000 / n)));
+    // A few tiny sprouts per plot, so bare soil shows and flowers stand out.
+    this.perCell = Math.max(3, Math.min(6, Math.round(4000 / n)));
     this.blades = new THREE.InstancedMesh(
       this.bladeShape,
       this.wind.material,
@@ -311,7 +311,7 @@ export class GardenScene {
       tiles.setColorAt(i, c);
       for (let b = 0; b < this.perCell; b++) {
         const k = i * this.perCell + b;
-        const h = 0.24 + hash(k, 31) * 0.2;
+        const h = 0.06 + hash(k, 31) * 0.06;
         const lean = (hash(k, 32) - 0.5) * 0.5;
         m.makeRotationY(hash(k, 33) * Math.PI * 2)
           .multiply(new THREE.Matrix4().makeRotationX(lean))
