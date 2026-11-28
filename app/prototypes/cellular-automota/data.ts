@@ -48,8 +48,10 @@ export function isSettings(value: unknown): value is Settings {
 }
 /** Scene palette. WebGL materials need literal colors, so they live here. */
 export const scene = {
-  /** Garden soil, one shade per plot. */
-  grass: [0x3d2a1c, 0x43301f, 0x3a281b, 0x47321f],
+  /** Light, untilled ground (bare plots). */
+  untilled: [0xc99a5b, 0xd0a263, 0xc29355, 0xd4a96a],
+  /** Dark, tilled earth under living flowers. */
+  tilled: [0x5c3b22, 0x633f26, 0x56371f, 0x67442a],
   /** Tiny sprouts dotted over the soil. */
   blade: [0x6fb540, 0x82c44c, 0x5ea935, 0x94d05a],
   soil: 0x6b4a2b,
@@ -61,14 +63,14 @@ export const scene = {
   light: {
     light: {
       sky: 0xdfefff,
-      ground: 0x4a3524,
+      ground: 0x9a7444,
       sun: 0xfff2d6,
       sunI: 2.4,
       hemiI: 1.25,
     },
     dark: {
       sky: 0x8fa6d8,
-      ground: 0x1f160f,
+      ground: 0x2e2216,
       sun: 0xc9d6ff,
       sunI: 1.5,
       hemiI: 0.75,

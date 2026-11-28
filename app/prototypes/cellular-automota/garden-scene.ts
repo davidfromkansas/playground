@@ -35,6 +35,9 @@ export class GardenScene {
   private box = new THREE.BoxGeometry(1, 1, 1);
   private material = new THREE.MeshLambertMaterial();
   private tiles?: THREE.InstancedMesh;
+  /** Per-plot soil colours: light untilled ground and dark tilled earth. */
+  private untilled = new Float32Array(0);
+  private tilled = new Float32Array(0);
   private grid?: ReturnType<typeof gridLines>;
   private dark = true;
   private pulseAt = -1e9;
@@ -301,13 +304,19 @@ export class GardenScene {
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const n = this.board.cols * this.board.rows;
+    this.untilled = new Float32Array(n * 3);
+    this.tilled = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const [x, z] = this.center(i);
       m.makeScale(0.985, 0.24, DEPTH - 0.015).setPosition(x, -0.12, z);
       tiles.setMatrixAt(i, m);
-      c.setHex(
-        palette.grass[Math.floor(hash(i, 1) * palette.grass.length)],
-      ).multiplyScalar(0.94 + hash(i, 2) * 0.12);
+      const shade = 0.94 + hash(i, 2) * 0.12;
+      const pick = (list: readonly number[]) =>
+        list[Math.floor(hash(i, 1) * list.length)];
+      c.setHex(pick(palette.tilled)).multiplyScalar(shade);
+      c.toArray(this.tilled, i * 3);
+      c.setHex(pick(palette.untilled)).multiplyScalar(shade);
+      c.toArray(this.untilled, i * 3);
       tiles.setColorAt(i, c);
       for (let b = 0; b < this.perCell; b++) {
         const k = i * this.perCell + b;
@@ -478,7 +487,23 @@ export class GardenScene {
     if (!meshes.length) return;
     const counts = new Array(meshes.length).fill(0);
     const { alive, kind } = this.board;
+    const soil = this.tiles?.instanceColor?.array as Float32Array | undefined;
     for (let i = 0; i < alive.length; i++) {
+      // Like a farm plot: soil darkens as it is tilled for a new flower and
+      // fades back to light, untilled ground after the flower is gone.
+      if (soil && this.tilled.length) {
+        const t = alive[i]
+          ? this.reduced
+            ? 1
+            : clamp01((now - this.bornAt[i]) / 250)
+          : this.reduced
+            ? 0
+            : 1 - clamp01((now - this.diedAt[i] - dieDur * 0.6) / 600);
+        for (let ch = 0; ch < 3; ch++) {
+          const u = this.untilled[i * 3 + ch];
+          soil[i * 3 + ch] = u + (this.tilled[i * 3 + ch] - u) * t;
+        }
+      }
       let grow = 1;
       let die = 0;
       if (alive[i])
@@ -522,6 +547,7 @@ export class GardenScene {
       anim[n * 4 + 2] = hash(i, 11) * Math.PI * 2;
       anim[n * 4 + 3] = hash(i, 9);
     }
+    if (this.tiles?.instanceColor) this.tiles.instanceColor.needsUpdate = true;
     meshes.forEach((m, k) => {
       m.count = counts[k];
       m.instanceMatrix.needsUpdate = true;
