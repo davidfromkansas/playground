@@ -33,6 +33,23 @@ function put(img: ImageData, x: number, y: number, hex: number) {
   if (x < 0 || y < 0 || x >= PX || y >= PX) return;
   img.data.set([...rgb(hex), 255], (y * PX + x) * 4);
 }
+/** Deterministic 0..1 value for a pixel. */
+function hash2(a: number, b: number) {
+  let h =
+    Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^
+    Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+/** Smooth 1D noise (0..4 px) along a bed edge, so edges wobble naturally. */
+function wobble(t: number, line: number) {
+  const k = Math.floor(t / 5);
+  const f = t / 5 - k;
+  const e = f * f * (3 - 2 * f);
+  const a = hash2(k, line);
+  const b = hash2(k + 1, line);
+  return Math.floor((a + (b - a) * e) * 4.2 + hash2(t, line + 7) * 0.8);
+}
 const at = (r: () => number, lo: number, hi: number) =>
   lo + Math.floor(r() * (hi - lo + 1));
 
@@ -181,40 +198,53 @@ export class PixelGround {
   private draw(i: number) {
     const c = i % this.cols;
     const r = Math.floor(i / this.cols);
-    const x = c * PX;
-    const y = r * PX;
     const v = this.variant(i);
-    if (!this.state[i]) {
-      this.ctx.putImageData(untilledTile(v * 2 + 1), x, y);
-      return;
-    }
-    this.ctx.putImageData(tilledTile(v * 2 + 2), x, y);
-    // Dark rim where the bed meets bare dirt; a soft shadow under the top edge.
-    const ctx = this.ctx;
-    ctx.fillStyle = "#" + P.rim.toString(16).padStart(6, "0");
-    const up = !this.at(c, r - 1);
-    const down = !this.at(c, r + 1);
-    const left = !this.at(c - 1, r);
-    const right = !this.at(c + 1, r);
-    if (up) ctx.fillRect(x, y, PX, 1);
-    if (down) ctx.fillRect(x, y + PX - 1, PX, 1);
-    if (left) ctx.fillRect(x, y, 1, PX);
-    if (right) ctx.fillRect(x + PX - 1, y, 1, PX);
-    if (up) {
-      ctx.fillStyle = "#" + P.furrow.toString(16).padStart(6, "0");
-      ctx.fillRect(
-        x + (left ? 1 : 0),
-        y + 1,
-        PX - (left ? 1 : 0) - (right ? 1 : 0),
-        1,
-      );
-    }
-    // Rounded outer corners.
-    ctx.fillStyle = "#" + P.rim.toString(16).padStart(6, "0");
-    if (up && left) ctx.fillRect(x + 1, y + 1, 1, 1);
-    if (up && right) ctx.fillRect(x + PX - 2, y + 1, 1, 1);
-    if (down && left) ctx.fillRect(x + 1, y + PX - 2, 1, 1);
-    if (down && right) ctx.fillRect(x + PX - 2, y + PX - 2, 1, 1);
+    const gx = c * PX;
+    const gy = r * PX;
+    const tilled = !!this.state[i];
+    // For each side, is the neighbour different (an edge of a bed runs there)?
+    const up = !!this.at(c, r - 1) !== tilled;
+    const down = !!this.at(c, r + 1) !== tilled;
+    const left = !!this.at(c - 1, r) !== tilled;
+    const right = !!this.at(c + 1, r) !== tilled;
+    const img = tilled ? tilledTile(v * 2 + 2) : untilledTile(v * 2 + 1);
+    // A bed's edge wanders up to two pixels either side of the square's
+    // border, continuing smoothly from one square to the next, with a dark
+    // band on the soil side. "soil" > 0 means inside the bed.
+    for (let y = 0; y < PX; y++)
+      for (let x = 0; x < PX; x++) {
+        let soil = tilled ? 99 : -99;
+        const edge = (d: number, t: number, line: number) => {
+          const s = 2 - wobble(t, line);
+          if (tilled) soil = Math.min(soil, d - s);
+          else soil = Math.max(soil, -1 - d - s);
+        };
+        if (up) edge(y, gx + x, r * 2);
+        if (down) edge(PX - 1 - y, gx + x, r * 2 + 2);
+        if (left) edge(x, gy + y, c * 2 + 1e4);
+        if (right) edge(PX - 1 - x, gy + y, c * 2 + 2 + 1e4);
+        if (tilled) {
+          // Rounder outer corners.
+          const cx = left ? x : right ? PX - 1 - x : 99;
+          const cy = up ? y : down ? PX - 1 - y : 99;
+          if (cx < 5 && cy < 5) soil = Math.min(soil, cx + cy - 4);
+        }
+        if (soil >= 3) continue;
+        const h = hash2(gx + x, gy + y);
+        if (soil < 0) {
+          if (tilled)
+            put(
+              img,
+              x,
+              y,
+              h < 0.08 ? P.dirtDark : h < 0.14 ? P.dirtLight : P.dirt,
+            );
+        } else if (soil < 1) put(img, x, y, P.rim);
+        else if (soil < 2 && h < 0.55) put(img, x, y, P.furrow);
+        else if (!tilled)
+          put(img, x, y, h < 0.15 ? P.soilSpeck : h < 0.25 ? P.ridge : P.soil);
+      }
+    this.ctx.putImageData(img, gx, gy);
   }
 
   /** Sets which plots are tilled, redrawing only what changed (and its neighbours). */
