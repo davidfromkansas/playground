@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Board } from "./life";
-import { maxVoxels, species } from "./species";
+import { buildFlowers, SPECIES_COUNT } from "./species";
+import { flowerMaterials } from "./flower-material";
 import { bladeGeometry, windMaterial } from "./grass";
 import { gridLines } from "./grid-lines";
 import { distanceField } from "./pulse-field";
@@ -8,9 +9,8 @@ import { scene as palette } from "./data";
 import type { Settings, Stats } from "./types";
 
 const TILT = (45 * Math.PI) / 180;
-const U = 1 / 12; // One voxel is a twelfth of a cell.
-// Average voxels drawn per cell; enough for a dense garden without huge buffers on big screens.
-const BUDGET = 70;
+// Flower models are built at real-life proportions; this sizes them to fill a plot.
+const FLOWER_SCALE = 1.7;
 // Cells are stretched in depth so they look square on screen after the camera tilt.
 const DEPTH = 1 / Math.sin(TILT);
 
@@ -22,20 +22,7 @@ function hash(a: number, b: number) {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
-const ease = (t: number) => 1 - (1 - t) ** 3;
 const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
-
-/** Linear RGB for every voxel of every species, so the frame loop never allocates. */
-const voxelRGB = species.map((s) => {
-  const out = new Float32Array(s.voxels.length * 3);
-  const c = new THREE.Color();
-  s.voxels.forEach((v, i) => {
-    c.setHex(v[3]);
-    out.set([c.r, c.g, c.b], i * 3);
-  });
-  return out;
-});
-const voxelTop = species.map((s) => Math.max(...s.voxels.map((v) => v[1])) + 1);
 
 type Options = { onStats: (s: Stats) => void };
 
@@ -55,13 +42,14 @@ export class GardenScene {
   private bladeShape = bladeGeometry();
   private wind = windMaterial();
   private perCell = 24;
-  private plants?: THREE.InstancedMesh;
+  private flowers = buildFlowers();
+  private flowerMat = flowerMaterials(palette.wilt);
+  private plants: THREE.InstancedMesh[] = [];
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private board = new Board(1, 1, species.length);
+  private board = new Board(1, 1, SPECIES_COUNT);
   private bornAt = new Float32Array(1);
   private diedAt = new Float32Array(1);
-  private wilt = new THREE.Color(palette.wilt);
   private frame = 0;
   private last = 0;
   private acc = 0;
@@ -167,7 +155,7 @@ export class GardenScene {
   private rebuild(cols: number, rows: number) {
     const old = this.board;
     const fresh = old.cols === 1;
-    this.board = new Board(cols, rows, species.length);
+    this.board = new Board(cols, rows, SPECIES_COUNT);
     this.bornAt = new Float32Array(cols * rows).fill(-1e9);
     this.diedAt = new Float32Array(cols * rows).fill(-1e9);
     if (!fresh)
@@ -176,10 +164,14 @@ export class GardenScene {
           this.board.alive[r * cols + c] = old.alive[r * old.cols + c];
           this.board.kind[r * cols + c] = old.kind[r * old.cols + c];
         }
-    for (const m of [this.tiles, this.blades, this.plants]) {
+    for (const m of [this.tiles, this.blades, ...this.plants]) {
       if (!m) continue;
       this.scene.remove(m);
       m.dispose();
+    }
+    for (const m of this.plants) {
+      (m.material as THREE.Material).dispose();
+      m.customDepthMaterial?.dispose();
     }
     const n = cols * rows;
     this.tiles = this.instanced(n, false, true);
@@ -197,11 +189,22 @@ export class GardenScene {
     this.blades.receiveShadow = true;
     this.blades.frustumCulled = false;
     this.scene.add(this.blades);
-    this.plants = this.instanced(
-      Math.min(n * Math.min(maxVoxels, BUDGET), 400_000),
-      true,
-      true,
-    );
+    // One instanced mesh per species, each able to hold every cell.
+    this.plants = this.flowers.map((f) => {
+      const { material, depth } = this.flowerMat.make(f.top);
+      const m = new THREE.InstancedMesh(f.geometry, material, n);
+      m.geometry.setAttribute(
+        "aAnim",
+        new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4),
+      );
+      m.customDepthMaterial = depth;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.count = 0;
+      this.scene.add(m);
+      return m;
+    });
     this.layoutGrass();
     if (this.grid) {
       this.scene.remove(this.grid.mesh);
@@ -383,7 +386,7 @@ export class GardenScene {
     if (alive) {
       const c = i % b.cols;
       const r = Math.floor(i / b.cols);
-      let kind = Math.floor(Math.random() * species.length);
+      let kind = Math.floor(Math.random() * SPECIES_COUNT);
       for (let d = 0; d < 8; d++) {
         const j = b.index(
           c + [-1, 0, 1, -1, 1, -1, 0, 1][d],
@@ -428,6 +431,8 @@ export class GardenScene {
       this.grid.uniforms.uMotion.value = this.reduced ? 0 : 1;
     }
     this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
+    this.flowerMat.uniforms.uTime.value = now / 1000;
+    this.flowerMat.uniforms.uAmp.value = this.reduced ? 0 : 1;
     if (this.reduced && !this.dirty) return;
     this.dirty = false;
     // Growth is long enough to watch; it keeps going across generations.
@@ -438,17 +443,11 @@ export class GardenScene {
   }
 
   private drawPlants(now: number, growDur: number, dieDur: number) {
-    const mesh = this.plants;
-    if (!mesh) return;
-    const mat = mesh.instanceMatrix.array as Float32Array;
-    const col = mesh.instanceColor!.array as Float32Array;
-    const cap = mat.length / 16;
+    const meshes = this.plants;
+    if (!meshes.length) return;
+    const counts = new Array(meshes.length).fill(0);
     const { alive, kind } = this.board;
-    const t = now / 1000;
-    const sway = this.reduced ? 0 : 1;
-    const w = this.wilt;
-    let n = 0;
-    for (let i = 0; i < alive.length && n < cap; i++) {
+    for (let i = 0; i < alive.length; i++) {
       let grow = 1;
       let die = 0;
       if (alive[i])
@@ -456,106 +455,57 @@ export class GardenScene {
       else {
         const q = (now - this.diedAt[i]) / dieDur;
         if (q < 0 || q >= 1 || this.reduced) continue;
-        die = q;
+        die = Math.max(q, 0.0001);
       }
       if (grow <= 0) continue;
       const k = kind[i];
-      const vox = species[k].voxels;
-      const rgb = voxelRGB[k];
-      const top = voxelTop[k];
+      const mesh = meshes[k];
+      const n = counts[k]++;
       const [cx, cz] = this.center(i);
-      const rot = Math.floor(hash(i, 7) * 4);
-      const shade = 0.9 + hash(i, 8) * 0.2;
-      const phase = hash(i, 9) * 6.28;
-      // Same rolling gusts as the grass shader, so flowers lean with the lawn.
-      const gust = Math.sin(cx * 0.45 + cz * 0.3 - t * 1.4) * 0.5 + 0.5;
-      const lean = (gust * gust * 1.2 + 0.25) * 0.005 * sway;
-      const sx = lean + Math.sin(t * 2.1 + phase) * 0.001 * sway;
-      const sz = lean * 0.45;
-      // Emerging: the whole plant rises out of the soil while its stem stretches.
-      const rise = ease(clamp01(grow / 0.55));
-      const lift = -(1 - rise) * top * U * 0.7;
-      const stretch = 0.35 + 0.65 * ease(clamp01(grow / 0.7));
-      // Dying: the stem droops toward a per-plant direction as it wilts.
-      const bendA = hash(i, 11) * Math.PI * 2;
-      const droop = ease(clamp01(die / 0.55));
-      const sink = ease(clamp01((die - 0.62) / 0.38));
-      for (let v = 0; v < vox.length && n < cap; v++) {
-        const [vx, vy, vz] = vox[v];
-        const h = vy / top;
-        let s: number;
-        let drop = 0;
-        let fade = 0;
-        let spread = 1;
-        let ox = 0;
-        let oz = 0;
-        if (die > 0) {
-          // Wilt: browns from the top down while the stem bends over.
-          fade = clamp01((die - (1 - h) * 0.25) / 0.45);
-          const bend = droop * h * h * top * U * 0.55;
-          ox = Math.cos(bendA) * bend;
-          oz = Math.sin(bendA) * bend;
-          drop = droop * h * h * top * U * 0.35;
-          s = 1;
-          // Outer bloom voxels come loose and flutter down to the grass.
-          if (h > 0.5 && Math.abs(vx) + Math.abs(vz) >= 2) {
-            const r = hash(i * 131 + v, 5);
-            const fall = clamp01((die - 0.2 - r * 0.25) / 0.45);
-            const a = r * Math.PI * 2;
-            ox += Math.cos(a) * fall * U * 3;
-            oz += Math.sin(a) * fall * U * 3;
-            drop += fall * fall * (vy + 0.5) * U;
-            s = 1 - 0.35 * fall;
-          }
-          // Finally everything shrinks away into the soil.
-          s *= 1 - sink;
-          drop += sink * U * 2;
-        } else {
-          // Grow: voxels fill in from the ground up, leaves unfold first,
-          // then the bloom opens outward from its centre.
-          s = ease(clamp01((grow - h * 0.45) / 0.35));
-          spread = 0.2 + 0.8 * ease(clamp01((grow - 0.2 - h * 0.4) / 0.4));
-        }
-        if (s <= 0.01) continue;
-        let x = vx;
-        let z = vz;
-        if (rot === 1) [x, z] = [-vz, vx];
-        else if (rot === 2) [x, z] = [-vx, -vz];
-        else if (rot === 3) [x, z] = [vz, -vx];
-        const size = U * s;
-        const o = n * 16;
-        mat.fill(0, o, o + 16);
-        mat[o] = size;
-        mat[o + 5] = size;
-        mat[o + 10] = size;
-        const y =
-          (vy * (die > 0 ? 1 : stretch) + 0.5) * U -
-          drop +
-          (die > 0 ? 0 : lift);
-        if (y < -U) continue; // Still below the soil.
-        mat[o + 12] = cx + x * U * spread + sx * vy + ox;
-        mat[o + 13] = y;
-        mat[o + 14] = cz + z * U * spread + sz * vy + oz;
-        mat[o + 15] = 1;
-        const jitter = shade * (0.94 + hash(i * 97 + v, 3) * 0.12);
-        const c = n * 3;
-        const r0 = rgb[v * 3] * jitter;
-        const g0 = rgb[v * 3 + 1] * jitter;
-        const b0 = rgb[v * 3 + 2] * jitter;
-        col[c] = r0 + (w.r - r0) * fade;
-        col[c + 1] = g0 + (w.g - g0) * fade;
-        col[c + 2] = b0 + (w.b - b0) * fade;
-        n++;
-      }
+      // Flowers face roughly toward the viewer, each turned a little differently.
+      const turn = (hash(i, 7) - 0.5) * 1.3;
+      const size = FLOWER_SCALE * (0.92 + hash(i, 8) * 0.16);
+      const c = Math.cos(turn) * size;
+      const s = Math.sin(turn) * size;
+      const mat = mesh.instanceMatrix.array as Float32Array;
+      const o = n * 16;
+      mat[o] = c;
+      mat[o + 1] = 0;
+      mat[o + 2] = -s;
+      mat[o + 3] = 0;
+      mat[o + 4] = 0;
+      mat[o + 5] = size;
+      mat[o + 6] = 0;
+      mat[o + 7] = 0;
+      mat[o + 8] = s;
+      mat[o + 9] = 0;
+      mat[o + 10] = c;
+      mat[o + 11] = 0;
+      mat[o + 12] = cx;
+      mat[o + 13] = 0;
+      mat[o + 14] = cz;
+      mat[o + 15] = 1;
+      const anim = mesh.geometry.getAttribute("aAnim").array as Float32Array;
+      anim[n * 4] = grow;
+      anim[n * 4 + 1] = die;
+      anim[n * 4 + 2] = hash(i, 11) * Math.PI * 2;
+      anim[n * 4 + 3] = hash(i, 9);
     }
-    mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.needsUpdate = true;
+    meshes.forEach((m, k) => {
+      m.count = counts[k];
+      m.instanceMatrix.needsUpdate = true;
+      m.geometry.getAttribute("aAnim").needsUpdate = true;
+    });
   }
 
   dispose() {
     cancelAnimationFrame(this.frame);
-    for (const m of [this.tiles, this.blades, this.plants]) m?.dispose();
+    for (const m of [this.tiles, this.blades]) m?.dispose();
+    for (const m of this.plants) {
+      (m.material as THREE.Material).dispose();
+      m.customDepthMaterial?.dispose();
+    }
+    for (const f of this.flowers) f.geometry.dispose();
     this.box.dispose();
     this.grid?.mesh.geometry.dispose();
     this.grid?.mesh.material.dispose();

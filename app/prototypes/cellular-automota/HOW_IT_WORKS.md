@@ -2,7 +2,7 @@
 
 ## What It Does
 
-Conway's Game of Life fills the whole screen as a 3D voxel garden. Live squares are one of ten voxel flower species (sunflower, tulip, rose, forget-me-not, lavender, daisy, poppy, lily, hydrangea, marigold) that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
+Conway's Game of Life fills the whole screen as a 3D garden. Live squares are one of ten realistic 3D flower species (sunflower, tulip, rose, forget-me-not, lavender, daisy, poppy, lily, hydrangea, marigold) that grow up from the ground when born and wilt into the grass when they die. Empty squares are a lawn of 3D grass blades swaying in the wind.
 
 ## Architecture
 
@@ -18,7 +18,8 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
    bornAt / diedAt timestamps per cell
           |
           v
-   per frame: species voxels -> one InstancedMesh -> three.js renderer
+   per frame: grow/wilt progress per cell -> one InstancedMesh per species
+          -> flower shader animates on the GPU -> three.js renderer
 ```
 
 ## Frontend / API
@@ -29,9 +30,9 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - Rules: a live cell with 2 or 3 neighbours survives, an empty cell with exactly 3 is born. A newborn takes the most common species among its three parents, with a 3% chance of a random species, so colonies keep their colour.
 - When "Reseed when the garden stalls" is on, a repeating or nearly empty board for three generations gets a few random clusters sprinkled in.
 - Tap or drag on the grass to plant. Starting a drag on a plant removes plants instead. Letting go sends a pulse through the grid in the stroke's shape.
-- Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula on the CPU.
+- Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula in their own shader.
 - Grid lines: `grid-lines.ts` draws faint glowing cell borders on a transparent sheet floating just above the grass (shifted so it lines up with the ground cells under the 45° camera). Cyan in dark mode, soft white in light mode. They only pulse after a touch: when a tap or drag ends, `pulse-field.ts` computes each cell's distance from the stroke (chamfer transform), uploads it as a small texture, and the shader sends a bright ring outward along that field at 9 cells per second, fading over 3 seconds. The ring therefore keeps the shape of what was drawn. No pulse with reduced motion.
-- Birth (every frame, at display refresh rate): over 0.7 to 1.6 s (three generations' time), the whole plant rises out of the soil while its stem stretches to full height, voxels fill in from the ground up, and leaves then the bloom unfold outward from the centre. Growth continues across generations. Death (0.8 to 1.7 s): the flower browns from the top down while its stem bends over in a random direction, outer bloom voxels come loose and flutter down into the grass, then what is left shrinks and sinks into the soil.
+- Birth (every frame, at display refresh rate): over 0.7 to 1.6 s (three generations' time), the whole plant rises out of the soil while its stem stretches to full height, leaves unfold from their joints, then the bloom opens outward from its centre. Growth continues across generations. Death (0.8 to 1.7 s): the flower browns from the top down while its stem bends over in a random direction, outer petals come loose and drift down into the grass, then what is left shrinks and sinks into the soil.
 - A small pill in the top-right corner shows the live flower count. Desktop shows a floating control card in the top-left. Under 720px it becomes a Play button and a bottom sheet. The scene follows the global theme: day light in light mode, cool moonlight in dark mode.
 - No network requests, model calls or API routes.
 
@@ -45,14 +46,15 @@ CellularAutomota renders GardenView (canvas + GardenScene), GardenControls (desk
 
 ## Error Handling
 
-Malformed or unavailable storage uses defaults and write failures keep settings in memory. If WebGL cannot start, a message stays visible instead of the canvas. Voxel counts are capped per board (about 70 per cell, 400k total) so very large screens cannot exhaust memory.
+Malformed or unavailable storage uses defaults and write failures keep settings in memory. If WebGL cannot start, a message stays visible instead of the canvas. Each flower model is built once and shared by every plant of that species (instancing), so large boards only add a small per-plant record.
 
 ## File Structure
 
 - `page.tsx` owns state and persistence.
 - `types.ts` and `data.ts` define settings, bounds, defaults and the scene palette.
 - `life.ts` is the pure Game of Life board with species inheritance.
-- `species.ts` builds the ten voxel flower models procedurally on a 12-voxel-per-cell grid (about 100 to 260 voxels each).
+- `species.ts` builds the ten flower models procedurally from smooth curved petal, leaf, stem and seed-head surfaces with colour gradients (about 1,000 to 4,000 triangles each). Colours live in `data.ts`.
+- `flower-material.ts` is the flower material: lit, double-sided petals with a soft glow, plus a vertex shader that runs growth, wilting and wind per plant on the GPU.
 - `grid-lines.ts` builds the grid-line shader and its stroke-distance texture.
 - `pulse-field.ts` computes distances from a stroke for the pulse.
 - `grass.ts` builds the blade geometry and the wind shader material.
