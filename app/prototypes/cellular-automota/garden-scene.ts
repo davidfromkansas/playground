@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Board } from "./life";
 import { maxVoxels, species } from "./species";
 import { bladeGeometry, windMaterial } from "./grass";
+import { gridLines } from "./grid-lines";
 import { scene as palette } from "./data";
 import type { Settings, Stats } from "./types";
 
@@ -46,6 +47,8 @@ export class GardenScene {
   private box = new THREE.BoxGeometry(1, 1, 1);
   private material = new THREE.MeshLambertMaterial();
   private tiles?: THREE.InstancedMesh;
+  private grid?: ReturnType<typeof gridLines>;
+  private dark = true;
   private blades?: THREE.InstancedMesh;
   private bladeShape = bladeGeometry();
   private wind = windMaterial();
@@ -92,6 +95,8 @@ export class GardenScene {
 
   setTheme(dark: boolean) {
     this.dirty = true;
+    this.dark = dark;
+    this.tintGrid();
     const l = dark ? palette.light.dark : palette.light.light;
     this.hemi.color.setHex(l.sky);
     this.hemi.groundColor.setHex(l.ground);
@@ -99,6 +104,14 @@ export class GardenScene {
     this.sun.color.setHex(l.sun);
     this.sun.intensity = l.sunI;
     this.scene.background = new THREE.Color(l.ground);
+  }
+
+  private tintGrid() {
+    if (!this.grid) return;
+    const g = this.dark ? palette.grid.dark : palette.grid.light;
+    this.grid.uniforms.uColor.value.setHex(g.color);
+    this.grid.uniforms.uStrength.value = g.strength;
+    this.dirty = true;
   }
 
   setSettings(s: Settings) {
@@ -187,6 +200,14 @@ export class GardenScene {
       true,
     );
     this.layoutGrass();
+    if (this.grid) {
+      this.scene.remove(this.grid.mesh);
+      this.grid.mesh.geometry.dispose();
+      this.grid.mesh.material.dispose();
+    }
+    this.grid = gridLines(cols, rows, DEPTH, 0.36, TILT);
+    this.tintGrid();
+    this.scene.add(this.grid.mesh);
     const reach = Math.max(cols, rows) * 0.75 + 4;
     Object.assign(this.sun.shadow.camera, {
       left: -reach,
@@ -391,6 +412,10 @@ export class GardenScene {
       }
     }
     this.wind.uniforms.uTime.value = now / 1000;
+    if (this.grid) {
+      this.grid.uniforms.uTime.value = now / 1000;
+      this.grid.uniforms.uMotion.value = this.reduced ? 0 : 1;
+    }
     this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
     if (this.reduced && !this.dirty) return;
     this.dirty = false;
@@ -486,6 +511,8 @@ export class GardenScene {
     cancelAnimationFrame(this.frame);
     for (const m of [this.tiles, this.blades, this.plants]) m?.dispose();
     this.box.dispose();
+    this.grid?.mesh.geometry.dispose();
+    this.grid?.mesh.material.dispose();
     this.bladeShape.dispose();
     this.wind.material.dispose();
     this.material.dispose();

@@ -30,6 +30,7 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - When "Reseed when the garden stalls" is on, a repeating or nearly empty board for three generations gets a few random clusters sprinkled in.
 - Tap or drag on the grass to plant. Starting a drag on a plant removes plants instead.
 - Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula on the CPU.
+- Grid lines: `grid-lines.ts` draws glowing cell borders on a transparent sheet floating just above the grass (shifted so it lines up with the ground cells under the 45° camera). Lines breathe slowly and a brighter ring travels out from the centre, Tron style. Cyan in dark mode, soft white in light mode; the pulse stops with reduced motion.
 - Birth: voxels scale up from the ground in height order. Death: voxels turn brown from the top down, then shrink and sink. With reduced motion, changes are instant and the wind stops.
 - Desktop shows a floating control card. Under 720px it becomes a Play button and a bottom sheet. The scene follows the global theme: day light in light mode, cool moonlight in dark mode.
 - No network requests, model calls or API routes.
@@ -52,6 +53,7 @@ Malformed or unavailable storage uses defaults and write failures keep settings 
 - `types.ts` and `data.ts` define settings, bounds, defaults and the scene palette.
 - `life.ts` is the pure Game of Life board with species inheritance.
 - `species.ts` builds the ten voxel flower models procedurally on a 12-voxel-per-cell grid (about 100 to 260 voxels each).
+- `grid-lines.ts` builds the pulsing grid-line shader.
 - `grass.ts` builds the blade geometry and the wind shader material.
 - `garden-scene.ts` builds the three.js scene, runs generations and animates plants.
 - `garden-view.tsx` mounts the canvas and handles tap-to-plant.

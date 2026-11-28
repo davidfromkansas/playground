@@ -28,6 +28,10 @@ export const scene = {
   blade: [0x7cc447, 0x8fd055, 0x6ab83d, 0xa2d860, 0x5ea935],
   soil: 0x6b4a2b,
   wilt: 0x8a6a3c,
+  grid: {
+    dark: { color: 0x5ff6ff, strength: 0.85 },
+    light: { color: 0xd8fff6, strength: 0.5 },
+  },
   light: {
     light: {
       sky: 0xdfefff,
