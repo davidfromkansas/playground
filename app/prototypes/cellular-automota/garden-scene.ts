@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Board } from "./life";
 import { buildFlowers, SPECIES_COUNT } from "./species";
 import { flowerMaterials } from "./flower-material";
-import { bladeGeometry, windMaterial } from "./grass";
+import { PixelGround } from "./ground";
 import { gridLines } from "./grid-lines";
 import { distanceField } from "./pulse-field";
 import { scene as palette } from "./data";
@@ -32,19 +32,12 @@ export class GardenScene {
   private camera = new THREE.OrthographicCamera();
   private hemi = new THREE.HemisphereLight();
   private sun = new THREE.DirectionalLight();
-  private box = new THREE.BoxGeometry(1, 1, 1);
-  private material = new THREE.MeshLambertMaterial();
-  private tiles?: THREE.InstancedMesh;
-  /** Per-plot soil colours: light untilled ground and dark tilled earth. */
-  private untilled = new Float32Array(0);
-  private tilled = new Float32Array(0);
+  /** Pixel-art dirt: light untilled ground, dark tilled beds under flowers. */
+  private bed?: PixelGround;
+  private tilledNow = new Uint8Array(1);
   private grid?: ReturnType<typeof gridLines>;
   private dark = true;
   private pulseAt = -1e9;
-  private blades?: THREE.InstancedMesh;
-  private bladeShape = bladeGeometry();
-  private wind = windMaterial();
-  private perCell = 24;
   private flowers = buildFlowers();
   private flowerMat = flowerMaterials(palette.wilt);
   private plants: THREE.InstancedMesh[] = [];
@@ -205,8 +198,11 @@ export class GardenScene {
           this.board.alive[r * cols + c] = old.alive[r * old.cols + c];
           this.board.kind[r * cols + c] = old.kind[r * old.cols + c];
         }
-    for (const m of [this.tiles, this.blades, ...this.plants]) {
-      if (!m) continue;
+    if (this.bed) {
+      this.scene.remove(this.bed.mesh);
+      this.bed.dispose();
+    }
+    for (const m of this.plants) {
       this.scene.remove(m);
       m.dispose();
     }
@@ -215,21 +211,11 @@ export class GardenScene {
       m.customDepthMaterial?.dispose();
     }
     const n = cols * rows;
-    this.tiles = this.instanced(n, false, true);
-    // A few tiny sprouts per plot, so bare soil shows and flowers stand out.
-    this.perCell = Math.max(3, Math.min(6, Math.round(4000 / n)));
-    this.blades = new THREE.InstancedMesh(
-      this.bladeShape,
-      this.wind.material,
-      n * this.perCell,
+    this.bed = new PixelGround(cols, rows, DEPTH, (i) =>
+      Math.floor(hash(i, 1) * 12),
     );
-    this.blades.instanceColor = new THREE.InstancedBufferAttribute(
-      new Float32Array(n * this.perCell * 3),
-      3,
-    );
-    this.blades.receiveShadow = true;
-    this.blades.frustumCulled = false;
-    this.scene.add(this.blades);
+    this.tilledNow = new Uint8Array(n);
+    this.scene.add(this.bed.mesh);
     // One instanced mesh per species, each able to hold every cell.
     this.plants = this.flowers.map((f) => {
       const { material, depth } = this.flowerMat.make(f.top);
@@ -246,14 +232,13 @@ export class GardenScene {
       this.scene.add(m);
       return m;
     });
-    this.layoutGrass();
     if (this.grid) {
       this.scene.remove(this.grid.mesh);
       this.grid.mesh.geometry.dispose();
       this.grid.mesh.material.dispose();
       this.grid.field.dispose();
     }
-    this.grid = gridLines(cols, rows, DEPTH, 0.36, TILT);
+    this.grid = gridLines(cols, rows, DEPTH, 0.02, TILT);
     this.tintGrid();
     this.scene.add(this.grid.mesh);
     const reach = Math.max(cols, rows) * 0.75 + 4;
@@ -277,70 +262,12 @@ export class GardenScene {
     else this.report();
   }
 
-  private instanced(count: number, cast: boolean, receive: boolean) {
-    const m = new THREE.InstancedMesh(this.box, this.material, count);
-    m.instanceColor = new THREE.InstancedBufferAttribute(
-      new Float32Array(count * 3),
-      3,
-    );
-    m.castShadow = cast;
-    m.receiveShadow = receive;
-    m.frustumCulled = false;
-    this.scene.add(m);
-    return m;
-  }
-
   private center(i: number): [number, number] {
     const { cols, rows } = this.board;
     return [
       (i % cols) - cols / 2 + 0.5,
       (Math.floor(i / cols) - rows / 2 + 0.5) * DEPTH,
     ];
-  }
-
-  private layoutGrass() {
-    const tiles = this.tiles!;
-    const blades = this.blades!;
-    const m = new THREE.Matrix4();
-    const c = new THREE.Color();
-    const n = this.board.cols * this.board.rows;
-    this.untilled = new Float32Array(n * 3);
-    this.tilled = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const [x, z] = this.center(i);
-      m.makeScale(0.985, 0.24, DEPTH - 0.015).setPosition(x, -0.12, z);
-      tiles.setMatrixAt(i, m);
-      const shade = 0.94 + hash(i, 2) * 0.12;
-      const pick = (list: readonly number[]) =>
-        list[Math.floor(hash(i, 1) * list.length)];
-      c.setHex(pick(palette.tilled)).multiplyScalar(shade);
-      c.toArray(this.tilled, i * 3);
-      c.setHex(pick(palette.untilled)).multiplyScalar(shade);
-      c.toArray(this.untilled, i * 3);
-      tiles.setColorAt(i, c);
-      for (let b = 0; b < this.perCell; b++) {
-        const k = i * this.perCell + b;
-        const h = 0.06 + hash(k, 31) * 0.06;
-        const lean = (hash(k, 32) - 0.5) * 0.5;
-        m.makeRotationY(hash(k, 33) * Math.PI * 2)
-          .multiply(new THREE.Matrix4().makeRotationX(lean))
-          .scale(new THREE.Vector3(1, h, 1))
-          .setPosition(
-            x + (hash(k, 34) - 0.5),
-            0,
-            z + (hash(k, 35) - 0.5) * DEPTH,
-          );
-        blades.setMatrixAt(k, m);
-        c.setHex(
-          palette.blade[Math.floor(hash(k, 36) * palette.blade.length)],
-        ).multiplyScalar(0.9 + hash(k, 37) * 0.2);
-        blades.setColorAt(k, c);
-      }
-    }
-    for (const mesh of [tiles, blades]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor!.needsUpdate = true;
-    }
   }
 
   randomize() {
@@ -465,12 +392,10 @@ export class GardenScene {
         this.step();
       }
     }
-    this.wind.uniforms.uTime.value = now / 1000;
     if (this.grid) {
       this.grid.uniforms.uPulseAge.value = (now - this.pulseAt) / 1000;
       this.grid.uniforms.uMotion.value = this.reduced ? 0 : 1;
     }
-    this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
     this.flowerMat.uniforms.uTime.value = now / 1000;
     this.flowerMat.uniforms.uAmp.value = this.reduced ? 0 : 1;
     if (this.reduced && !this.dirty) return;
@@ -487,23 +412,14 @@ export class GardenScene {
     if (!meshes.length) return;
     const counts = new Array(meshes.length).fill(0);
     const { alive, kind } = this.board;
-    const soil = this.tiles?.instanceColor?.array as Float32Array | undefined;
+    const want = this.tilledNow;
     for (let i = 0; i < alive.length; i++) {
-      // Like a farm plot: soil darkens as it is tilled for a new flower and
-      // fades back to light, untilled ground after the flower is gone.
-      if (soil && this.tilled.length) {
-        const t = alive[i]
-          ? this.reduced
-            ? 1
-            : clamp01((now - this.bornAt[i]) / 250)
-          : this.reduced
-            ? 0
-            : 1 - clamp01((now - this.diedAt[i] - dieDur * 0.6) / 600);
-        for (let ch = 0; ch < 3; ch++) {
-          const u = this.untilled[i * 3 + ch];
-          soil[i * 3 + ch] = u + (this.tilled[i * 3 + ch] - u) * t;
-        }
-      }
+      // Like a farm plot: the square is tilled the moment a flower is planted
+      // and goes back to bare dirt once the wilted flower is gone.
+      want[i] =
+        alive[i] || (!this.reduced && now - this.diedAt[i] < dieDur * 0.8)
+          ? 1
+          : 0;
       let grow = 1;
       let die = 0;
       if (alive[i])
@@ -547,7 +463,7 @@ export class GardenScene {
       anim[n * 4 + 2] = hash(i, 11) * Math.PI * 2;
       anim[n * 4 + 3] = hash(i, 9);
     }
-    if (this.tiles?.instanceColor) this.tiles.instanceColor.needsUpdate = true;
+    this.bed?.update(want);
     meshes.forEach((m, k) => {
       m.count = counts[k];
       m.instanceMatrix.needsUpdate = true;
@@ -557,19 +473,15 @@ export class GardenScene {
 
   dispose() {
     cancelAnimationFrame(this.frame);
-    for (const m of [this.tiles, this.blades]) m?.dispose();
+    this.bed?.dispose();
     for (const m of this.plants) {
       (m.material as THREE.Material).dispose();
       m.customDepthMaterial?.dispose();
     }
     for (const f of this.flowers) f.geometry.dispose();
-    this.box.dispose();
     this.grid?.mesh.geometry.dispose();
     this.grid?.mesh.material.dispose();
     this.grid?.field.dispose();
-    this.bladeShape.dispose();
-    this.wind.material.dispose();
-    this.material.dispose();
     this.renderer.dispose();
   }
 }

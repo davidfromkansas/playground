@@ -46,15 +46,26 @@ export function isSettings(value: unknown): value is Settings {
     })
   );
 }
+/** Pixel-art ground colours (sRGB hex), used by ground.ts. */
+export const pixelGround = {
+  dirt: 0xd7a86a,
+  dirtLight: 0xe4bb80,
+  dirtDark: 0xc0915a,
+  dirtSpeck: 0xa87a48,
+  pebble: 0xbfae94,
+  pebbleLight: 0xdcccb0,
+  pebbleShade: 0x927f64,
+  tuft: 0x6aa43c,
+  tuftDark: 0x4f8a2e,
+  tuftLight: 0x8cc455,
+  soil: 0x6b4528,
+  soilSpeck: 0x5c3a21,
+  furrow: 0x4f311b,
+  ridge: 0x86593a,
+  rim: 0x3e2614,
+} as const;
 /** Scene palette. WebGL materials need literal colors, so they live here. */
 export const scene = {
-  /** Light, untilled ground (bare plots). */
-  untilled: [0xc99a5b, 0xd0a263, 0xc29355, 0xd4a96a],
-  /** Dark, tilled earth under living flowers. */
-  tilled: [0x5c3b22, 0x633f26, 0x56371f, 0x67442a],
-  /** Tiny sprouts dotted over the soil. */
-  blade: [0x6fb540, 0x82c44c, 0x5ea935, 0x94d05a],
-  soil: 0x6b4a2b,
   wilt: 0x8a6a3c,
   grid: {
     dark: { color: 0x5ff6ff, strength: 0.425 },
