@@ -212,7 +212,7 @@ export class GardenScene {
     }
     const n = cols * rows;
     this.bed = new PixelGround(cols, rows, DEPTH, (i) =>
-      Math.floor(hash(i, 1) * 12),
+      Math.floor(hash(i, 1) * 1e6),
     );
     this.tilledNow = new Uint8Array(n);
     this.scene.add(this.bed.mesh);

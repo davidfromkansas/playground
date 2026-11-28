@@ -3,8 +3,6 @@ import { pixelGround as P } from "./data";
 
 /** Pixels per plot side in the ground texture. */
 const PX = 16;
-const UNTILLED_VARIANTS = 8;
-const TILLED_VARIANTS = 3;
 
 type RGB = [number, number, number];
 const rgb = (hex: number): RGB => [
@@ -35,61 +33,106 @@ function put(img: ImageData, x: number, y: number, hex: number) {
   if (x < 0 || y < 0 || x >= PX || y >= PX) return;
   img.data.set([...rgb(hex), 255], (y * PX + x) * 4);
 }
+const at = (r: () => number, lo: number, hi: number) =>
+  lo + Math.floor(r() * (hi - lo + 1));
 
-/** Bare dirt: warm speckles, the odd pebble, and in some tiles a grass tuft. */
-function untilledTile(v: number) {
-  const r = rng(101 + v);
+/**
+ * Bare dirt: soft lumps (light top, shaded underside) and a few specks.
+ * Some squares also get a stone, a weed or a twig, so no pattern repeats.
+ */
+function untilledTile(seed: number) {
+  const r = rng(seed);
   const img = tile(P.dirt);
-  for (let y = 0; y < PX; y++)
-    for (let x = 0; x < PX; x++) {
-      const n = r();
-      if (n < 0.1) put(img, x, y, P.dirtLight);
-      else if (n < 0.2) put(img, x, y, P.dirtDark);
-      else if (n < 0.23) put(img, x, y, P.dirtSpeck);
-    }
-  // One or two pebbles: light top-left pixel, shaded underside.
-  for (let k = 0; k < v % 3; k++) {
-    const x = 2 + Math.floor(r() * 11);
-    const y = 2 + Math.floor(r() * 11);
-    put(img, x, y, P.pebbleLight);
-    put(img, x + 1, y, P.pebble);
-    put(img, x, y + 1, P.pebble);
-    put(img, x + 1, y + 1, P.pebbleShade);
+  for (let k = 0; k < 6; k++) {
+    const x = at(r, 0, 14);
+    const y = at(r, 0, 14);
+    put(img, x, y, P.dirtLight);
+    if (r() < 0.6) put(img, x + 1, y, P.dirtLight);
+    put(img, x, y + 1, P.dirtDark);
+    put(img, x + 1, y + 1, P.dirtDark);
   }
-  if (v % 4 !== 3 && r() < 0.6) {
-    // A tiny tuft of grass.
-    const x = 3 + Math.floor(r() * 8);
-    const y = 4 + Math.floor(r() * 8);
+  for (let k = 0; k < 5; k++) put(img, at(r, 0, 15), at(r, 0, 15), P.dirtSpeck);
+  const roll = r();
+  if (roll < 0.16) {
+    // A small round stone with a highlight and a soft outline.
+    const x = at(r, 3, 10);
+    const y = at(r, 3, 10);
+    const w = r() < 0.5 ? 3 : 2;
+    for (let dx = 0; dx < w; dx++) {
+      put(img, x + dx, y - 1, P.pebbleShade);
+      put(img, x + dx, y, dx === 0 ? P.pebbleLight : P.pebble);
+      put(img, x + dx, y + 1, P.pebble);
+      put(img, x + dx, y + 2, P.pebbleShade);
+    }
+    put(img, x - 1, y, P.pebbleShade);
+    put(img, x - 1, y + 1, P.pebbleShade);
+    put(img, x + w, y, P.pebbleShade);
+    put(img, x + w, y + 1, P.pebbleShade);
+    for (let dx = 0; dx < w; dx++) put(img, x + dx, y + 3, P.dirtDark);
+  } else if (roll < 0.36) {
+    // A leafy weed: blades fanning out from a dark base.
+    const x = at(r, 4, 10);
+    const y = at(r, 6, 11);
     const blades: [number, number, number][] = [
-      [0, 2, P.tuftDark],
-      [1, 1, P.tuft],
-      [1, 2, P.tuftDark],
-      [2, 0, P.tuftLight],
-      [2, 1, P.tuft],
-      [2, 2, P.tuftDark],
-      [3, 1, P.tuft],
-      [3, 2, P.tuftDark],
-      [4, 2, P.tuftDark],
-      [4, 1, P.tuftLight],
+      [0, 0, P.tuftDark],
+      [1, 0, P.tuftDark],
+      [2, 0, P.tuftDark],
+      [3, 0, P.tuftDark],
+      [-1, -1, P.tuft],
+      [0, -1, P.tuftLight],
+      [1, -1, P.tuft],
+      [2, -1, P.tuft],
+      [3, -1, P.tuftLight],
+      [4, -1, P.tuft],
+      [1, -2, P.tuftLight],
+      [2, -2, P.tuft],
+      [-1, -2, P.tuftLight],
+      [4, -2, P.tuftLight],
+      [2, -3, P.tuftLight],
+      [0, 1, P.dirtDark],
+      [1, 1, P.dirtDark],
+      [2, 1, P.dirtDark],
+      [3, 1, P.dirtDark],
     ];
     for (const [dx, dy, c] of blades) put(img, x + dx, y + dy, c);
+  } else if (roll < 0.44) {
+    // A fallen twig.
+    const x = at(r, 3, 9);
+    const y = at(r, 4, 11);
+    for (let k = 0; k < 4; k++) {
+      put(img, x + k, y - (k >> 1), P.twig);
+      put(img, x + k, y - (k >> 1) + 1, P.dirtDark);
+    }
+  } else if (roll < 0.62) {
+    // A short tuft of grass.
+    const x = at(r, 3, 11);
+    const y = at(r, 4, 12);
+    put(img, x, y, P.tuft);
+    put(img, x + 1, y - 1, P.tuftLight);
+    put(img, x + 2, y, P.tuft);
+    put(img, x + 1, y, P.tuftDark);
+    put(img, x, y + 1, P.dirtDark);
+    put(img, x + 1, y + 1, P.dirtDark);
+    put(img, x + 2, y + 1, P.dirtDark);
   }
   return img;
 }
 
-/** Tilled earth: rows of furrows (dark groove, light ridge) with crumbs. */
-function tilledTile(v: number) {
-  const r = rng(201 + v);
+/** Hand-dug earth: loose clods (lit top, dark underside) over dark soil. */
+function tilledTile(seed: number) {
+  const r = rng(seed);
   const img = tile(P.soil);
   for (let y = 0; y < PX; y++)
-    for (let x = 0; x < PX; x++) {
-      const row = (y + v) % 4;
-      const n = r();
-      if (row === 0) put(img, x, y, n < 0.6 ? P.furrow : P.soilSpeck);
-      else if (row === 1) put(img, x, y, n < 0.45 ? P.ridge : P.soil);
-      else if (n < 0.16) put(img, x, y, P.soilSpeck);
-      else if (n < 0.22) put(img, x, y, P.ridge);
+    for (let x = 0; x < PX; x++) if (r() < 0.1) put(img, x, y, P.soilSpeck);
+  for (let k = 0; k < 13; k++) {
+    const x = at(r, 0, 14);
+    const y = at(r, 0, 14);
+    const w = r() < 0.5 ? 2 : 3;
+    for (let dx = 0; dx < w; dx++) {
+      put(img, x + dx, y, P.ridge);
+      put(img, x + dx, y + 1, P.furrow);
     }
+  }
   return img;
 }
 
@@ -104,12 +147,6 @@ export class PixelGround {
   private ctx: CanvasRenderingContext2D;
   private texture: THREE.CanvasTexture;
   private state: Uint8Array;
-  private bare = Array.from({ length: UNTILLED_VARIANTS }, (_, v) =>
-    untilledTile(v),
-  );
-  private dug = Array.from({ length: TILLED_VARIANTS }, (_, v) =>
-    tilledTile(v),
-  );
 
   constructor(
     private cols: number,
@@ -148,10 +185,10 @@ export class PixelGround {
     const y = r * PX;
     const v = this.variant(i);
     if (!this.state[i]) {
-      this.ctx.putImageData(this.bare[v % UNTILLED_VARIANTS], x, y);
+      this.ctx.putImageData(untilledTile(v * 2 + 1), x, y);
       return;
     }
-    this.ctx.putImageData(this.dug[v % TILLED_VARIANTS], x, y);
+    this.ctx.putImageData(tilledTile(v * 2 + 2), x, y);
     // Dark rim where the bed meets bare dirt; a soft shadow under the top edge.
     const ctx = this.ctx;
     ctx.fillStyle = "#" + P.rim.toString(16).padStart(6, "0");

@@ -48,21 +48,22 @@ export function isSettings(value: unknown): value is Settings {
 }
 /** Pixel-art ground colours (sRGB hex), used by ground.ts. */
 export const pixelGround = {
-  dirt: 0xd7a86a,
-  dirtLight: 0xe4bb80,
-  dirtDark: 0xc0915a,
-  dirtSpeck: 0xa87a48,
+  dirt: 0xd9ac70,
+  dirtLight: 0xe6bf88,
+  dirtDark: 0xc49662,
+  dirtSpeck: 0xb08552,
   pebble: 0xbfae94,
   pebbleLight: 0xdcccb0,
   pebbleShade: 0x927f64,
   tuft: 0x6aa43c,
   tuftDark: 0x4f8a2e,
   tuftLight: 0x8cc455,
-  soil: 0x6b4528,
-  soilSpeck: 0x5c3a21,
-  furrow: 0x4f311b,
-  ridge: 0x86593a,
+  soil: 0x6e4a2c,
+  soilSpeck: 0x613f24,
+  furrow: 0x4c3019,
+  ridge: 0x8a6240,
   rim: 0x3e2614,
+  twig: 0x8a6237,
 } as const;
 /** Scene palette. WebGL materials need literal colors, so they live here. */
 export const scene = {
