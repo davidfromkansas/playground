@@ -53,10 +53,20 @@ export function GardenView({ settings, running, onStats, onReady }: Props) {
 
   // Tap or drag to plant; starting on a plant removes plants instead.
   const mode = useRef<boolean | null>(null);
+  const stroke = useRef(new Set<number>());
   function paint(e: React.PointerEvent) {
     const garden = scene.current;
     if (!garden || mode.current === null) return;
-    garden.paint(garden.cellAt(e.clientX, e.clientY), mode.current);
+    const cell = garden.cellAt(e.clientX, e.clientY);
+    if (cell >= 0) stroke.current.add(cell);
+    garden.paint(cell, mode.current);
+  }
+  // Letting go sends a pulse through the grid in the shape of the stroke.
+  function release() {
+    if (mode.current === null) return;
+    mode.current = null;
+    if (stroke.current.size) scene.current?.pulse(stroke.current);
+    stroke.current = new Set();
   }
 
   return (
@@ -77,8 +87,8 @@ export function GardenView({ settings, running, onStats, onReady }: Props) {
           paint(e);
         }}
         onPointerMove={paint}
-        onPointerUp={() => (mode.current = null)}
-        onPointerCancel={() => (mode.current = null)}
+        onPointerUp={release}
+        onPointerCancel={release}
       />
     </div>
   );

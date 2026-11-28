@@ -3,6 +3,7 @@ import { Board } from "./life";
 import { maxVoxels, species } from "./species";
 import { bladeGeometry, windMaterial } from "./grass";
 import { gridLines } from "./grid-lines";
+import { distanceField } from "./pulse-field";
 import { scene as palette } from "./data";
 import type { Settings, Stats } from "./types";
 
@@ -49,6 +50,7 @@ export class GardenScene {
   private tiles?: THREE.InstancedMesh;
   private grid?: ReturnType<typeof gridLines>;
   private dark = true;
+  private pulseAt = -1e9;
   private blades?: THREE.InstancedMesh;
   private bladeShape = bladeGeometry();
   private wind = windMaterial();
@@ -204,6 +206,7 @@ export class GardenScene {
       this.scene.remove(this.grid.mesh);
       this.grid.mesh.geometry.dispose();
       this.grid.mesh.material.dispose();
+      this.grid.field.dispose();
     }
     this.grid = gridLines(cols, rows, DEPTH, 0.36, TILT);
     this.tintGrid();
@@ -341,6 +344,13 @@ export class GardenScene {
     this.stalled = 0;
   }
 
+  /** Sends a glow rippling out from the cells of a finished stroke. */
+  pulse(cells: Iterable<number>) {
+    if (!this.grid || this.reduced) return;
+    this.grid.pulse(distanceField(this.board.cols, this.board.rows, cells));
+    this.pulseAt = performance.now();
+  }
+
   /** Returns the cell under a screen point, or -1. */
   cellAt(clientX: number, clientY: number) {
     const rect = this.canvas.getBoundingClientRect();
@@ -413,7 +423,7 @@ export class GardenScene {
     }
     this.wind.uniforms.uTime.value = now / 1000;
     if (this.grid) {
-      this.grid.uniforms.uTime.value = now / 1000;
+      this.grid.uniforms.uPulseAge.value = (now - this.pulseAt) / 1000;
       this.grid.uniforms.uMotion.value = this.reduced ? 0 : 1;
     }
     this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
@@ -513,6 +523,7 @@ export class GardenScene {
     this.box.dispose();
     this.grid?.mesh.geometry.dispose();
     this.grid?.mesh.material.dispose();
+    this.grid?.field.dispose();
     this.bladeShape.dispose();
     this.wind.material.dispose();
     this.material.dispose();

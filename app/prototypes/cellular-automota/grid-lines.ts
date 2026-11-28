@@ -1,9 +1,10 @@
 import * as THREE from "three";
 
 /**
- * A transparent sheet that draws glowing cell borders, floating just above the
- * grass so blades do not hide it. A slow breath plus a ring travelling out from
- * the centre gives the lines a soft pulse.
+ * A transparent sheet that draws faint glowing cell borders, floating just
+ * above the grass so blades do not hide it. After the user plants a stroke, a
+ * brighter ring travels outward along a distance field from that stroke, so the
+ * pulse keeps the stroke's shape.
  */
 export function gridLines(
   cols: number,
@@ -12,14 +13,26 @@ export function gridLines(
   height: number,
   tilt: number,
 ) {
+  // Distance from the last stroke, in cells, packed into a byte (÷4, up to 63 cells).
+  const field = new THREE.DataTexture(
+    new Uint8Array(cols * rows).fill(255),
+    cols,
+    rows,
+    THREE.RedFormat,
+  );
+  field.magFilter = THREE.LinearFilter;
+  field.minFilter = THREE.LinearFilter;
+  field.unpackAlignment = 1; // Rows are not padded to 4 bytes.
+  field.needsUpdate = true;
   const uniforms = {
-    uTime: { value: 0 },
     uCols: { value: cols },
     uRows: { value: rows },
     uDepth: { value: depth },
     uColor: { value: new THREE.Color() },
     uStrength: { value: 1 },
     uMotion: { value: 1 },
+    uPulseAge: { value: 99 },
+    uField: { value: field },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -39,12 +52,13 @@ export function gridLines(
       }`,
     fragmentShader: /* glsl */ `
       varying vec2 vCell;
-      uniform float uTime;
       uniform float uCols;
       uniform float uRows;
       uniform vec3 uColor;
       uniform float uStrength;
       uniform float uMotion;
+      uniform float uPulseAge;
+      uniform sampler2D uField;
       void main() {
         vec2 f = abs(fract(vCell) - 0.5);
         vec2 edge = 0.5 - f; // Distance to the nearest border, in cells.
@@ -52,11 +66,11 @@ export function gridLines(
         vec2 core = 1.0 - smoothstep(vec2(0.0), px * 1.5, edge);
         vec2 glow = 1.0 - smoothstep(vec2(0.0), px * 7.0, edge);
         float line = max(core.x, core.y) + 0.35 * max(glow.x, glow.y);
-        float t = uTime * uMotion;
-        float breath = 0.65 + 0.35 * sin(t * 1.6);
-        float r = length(vCell - vec2(uCols, uRows) * 0.5);
-        float ring = exp(-pow(mod(r - t * 6.0, 28.0) - 3.0, 2.0) * 0.12);
-        float a = line * (0.4 * breath + 0.6 * ring) * uStrength;
+        float dist = texture2D(uField, vCell / vec2(uCols, uRows)).r * 255.0 / 4.0;
+        float front = uPulseAge * 9.0; // Cells per second.
+        float ring = exp(-pow(dist - front, 2.0) * 0.35);
+        float fade = clamp(1.0 - uPulseAge / 3.0, 0.0, 1.0);
+        float a = line * (0.4 + 1.6 * ring * fade * uMotion) * uStrength;
         gl_FragColor = vec4(uColor, a);
       }`,
   });
@@ -68,5 +82,13 @@ export function gridLines(
   mesh.position.set(0, height, height / Math.tan(tilt));
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
-  return { mesh, uniforms };
+  /** Starts a pulse shaped like the given distance field (cells from the stroke). */
+  function pulse(dist: Float32Array) {
+    const data = field.image.data as Uint8Array;
+    for (let i = 0; i < dist.length; i++)
+      data[i] = Math.min(255, Math.round(dist[i] * 4));
+    field.needsUpdate = true;
+    uniforms.uPulseAge.value = 0;
+  }
+  return { mesh, uniforms, pulse, field };
 }
