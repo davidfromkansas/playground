@@ -134,19 +134,17 @@ function untilledTile(seed: number) {
   return img;
 }
 
-/** Hand-dug earth: loose clods (lit top, dark underside) over dark soil. */
+/** Smooth, freshly turned earth: a few soft lumps (lit top, shaded underside). */
 function tilledTile(seed: number) {
   const r = rng(seed);
   const img = tile(P.soil);
-  for (let y = 0; y < PX; y++)
-    for (let x = 0; x < PX; x++) if (r() < 0.1) put(img, x, y, P.soilSpeck);
-  for (let k = 0; k < 13; k++) {
-    const x = at(r, 0, 14);
-    const y = at(r, 0, 14);
-    const w = r() < 0.5 ? 2 : 3;
+  for (let k = 0; k < 4; k++) {
+    const x = at(r, 0, 12);
+    const y = at(r, 0, 13);
+    const w = r() < 0.5 ? 3 : 4;
     for (let dx = 0; dx < w; dx++) {
       put(img, x + dx, y, P.ridge);
-      put(img, x + dx, y + 1, P.furrow);
+      put(img, x + dx, y + 1, P.soilSpeck);
     }
   }
   return img;
@@ -241,9 +239,8 @@ export class PixelGround {
               h < 0.08 ? P.dirtDark : h < 0.14 ? P.dirtLight : P.dirt,
             );
         } else if (soil < 1) put(img, x, y, P.rim);
-        else if (soil < 2 && h < 0.55) put(img, x, y, P.furrow);
-        else if (!tilled)
-          put(img, x, y, h < 0.15 ? P.soilSpeck : h < 0.25 ? P.ridge : P.soil);
+        else if (soil < 2) put(img, x, y, P.furrow);
+        else if (!tilled) put(img, x, y, P.soil);
       }
     this.ctx.putImageData(img, gx, gy);
   }

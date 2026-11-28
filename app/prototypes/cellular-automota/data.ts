@@ -59,9 +59,9 @@ export const pixelGround = {
   tuftDark: 0x4f8a2e,
   tuftLight: 0x8cc455,
   soil: 0x6e4a2c,
-  soilSpeck: 0x613f24,
-  furrow: 0x4c3019,
-  ridge: 0x8a6240,
+  soilSpeck: 0x654227,
+  furrow: 0x5a3a21,
+  ridge: 0x7a5534,
   rim: 0x3e2614,
   twig: 0x8a6237,
 } as const;
