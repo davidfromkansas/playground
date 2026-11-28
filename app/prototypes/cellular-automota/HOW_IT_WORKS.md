@@ -32,7 +32,7 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - Grass: each cell holds 10 to 48 curved blade meshes (fewer per cell on big boards), drawn as one InstancedMesh. A vertex shader in `grass.ts` bends blade tips with rolling gusts plus a small flutter; flowers lean with the same gust formula on the CPU.
 - Grid lines: `grid-lines.ts` draws faint glowing cell borders on a transparent sheet floating just above the grass (shifted so it lines up with the ground cells under the 45° camera). Cyan in dark mode, soft white in light mode. They only pulse after a touch: when a tap or drag ends, `pulse-field.ts` computes each cell's distance from the stroke (chamfer transform), uploads it as a small texture, and the shader sends a bright ring outward along that field at 9 cells per second, fading over 3 seconds. The ring therefore keeps the shape of what was drawn. No pulse with reduced motion.
 - Birth (every frame, at display refresh rate): over 0.7 to 1.6 s (three generations' time), the whole plant rises out of the soil while its stem stretches to full height, voxels fill in from the ground up, and leaves then the bloom unfold outward from the centre. Growth continues across generations. Death (0.8 to 1.7 s): the flower browns from the top down while its stem bends over in a random direction, outer bloom voxels come loose and flutter down into the grass, then what is left shrinks and sinks into the soil.
-- Desktop shows a floating control card. Under 720px it becomes a Play button and a bottom sheet. The scene follows the global theme: day light in light mode, cool moonlight in dark mode.
+- A small pill in the top-right corner shows the live flower count. Desktop shows a floating control card in the top-left. Under 720px it becomes a Play button and a bottom sheet. The scene follows the global theme: day light in light mode, cool moonlight in dark mode.
 - No network requests, model calls or API routes.
 
 ## Key Dependencies
@@ -41,7 +41,7 @@ three.js (WebGL rendering, instancing, shadows), next-themes, shadcn Button, Swi
 
 ## Component Tree
 
-CellularAutomota renders GardenView (canvas + GardenScene) and GardenControls (desktop card, mobile sheet).
+CellularAutomota renders GardenView (canvas + GardenScene), GardenControls (desktop card, mobile sheet) and FlowerCounter.
 
 ## Error Handling
 
@@ -58,5 +58,6 @@ Malformed or unavailable storage uses defaults and write failures keep settings 
 - `grass.ts` builds the blade geometry and the wind shader material.
 - `garden-scene.ts` builds the three.js scene, runs generations and animates plants.
 - `garden-view.tsx` mounts the canvas and handles tap-to-plant.
+- `flower-counter.tsx` renders the top-right flower count.
 - `garden-controls.tsx` renders the desktop card and mobile sheet.
 - `metadata.json` describes the gallery entry.

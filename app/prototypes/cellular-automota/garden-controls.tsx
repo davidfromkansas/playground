@@ -37,7 +37,7 @@ export function GardenControls(p: Props) {
   const fields = (
     <div className="control-fields">
       <p className="font-mono text-sm text-muted-foreground">
-        Gen {stats.generation} · {stats.population} plants
+        Generation {stats.generation}
       </p>
       {controls.map((c) => (
         <label key={c.key}>
@@ -91,7 +91,7 @@ export function GardenControls(p: Props) {
   );
   return (
     <>
-      <aside className="control-panel absolute top-4 right-4 w-80 bg-card/90 backdrop-blur">
+      <aside className="control-panel absolute top-4 left-4 w-80 bg-card/90 backdrop-blur">
         <h2>Cellular Automota</h2>
         {fields}
       </aside>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { defaults, isSettings, storageKey } from "./data";
 import { GardenView } from "./garden-view";
 import { GardenControls } from "./garden-controls";
+import { FlowerCounter } from "./flower-counter";
 import type { GardenScene } from "./garden-scene";
 import type { Settings, Stats } from "./types";
 export default function CellularAutomota() {
@@ -47,6 +48,7 @@ export default function CellularAutomota() {
         randomize={() => garden.current?.randomize()}
         clear={() => garden.current?.clear()}
       />
+      <FlowerCounter count={stats.population} />
     </main>
   );
 }
