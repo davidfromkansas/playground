@@ -25,7 +25,7 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 
 - `page.tsx` owns settings, the running flag and generation stats. Settings persist under `playground:cellular-automota:v1`.
 - `GardenScene` owns the board and the three.js scene. React talks to it through `setSettings`, `setRunning`, `setTheme`, `step`, `randomize`, `clear` and `paint`.
-- Grid size comes from the screen: the camera looks down at 45° and each cell is stretched in depth so it shows as a square. Columns = width / plot size, rows = height / plot size plus a few rows so tall plants fill the top edge. The board wraps at the edges. Resizing keeps the overlapping part of the garden.
+- Grid size comes from the screen: the camera looks down at 45° and each cell is stretched in depth so it shows as a square. Columns = width / plot size (rounded) and rows = height / cell width (rounded); the camera frame is set to exactly that many cells, so the visible grid is the whole board. The rules wrap around, so anything leaving one edge reappears on the opposite edge. Cells may be a few percent off square to fit exactly. Resizing keeps the overlapping part of the garden.
 - Rules: a live cell with 2 or 3 neighbours survives, an empty cell with exactly 3 is born. A newborn takes the most common species among its three parents, with a 3% chance of a random species, so colonies keep their colour.
 - When "Reseed when the garden stalls" is on, a repeating or nearly empty board for three generations gets a few random clusters sprinkled in.
 - Tap or drag on the grass to plant. Starting a drag on a plant removes plants instead. Letting go sends a pulse through the grid in the stroke's shape.

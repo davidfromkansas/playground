@@ -131,24 +131,25 @@ export class GardenScene {
     if (!width || !height) return;
     this.width = width;
     this.height = height;
-    const ppu = this.settings.cellSize;
-    const cols = Math.ceil(width / ppu) + 1;
-    const rows = Math.ceil(height / ppu) + 3;
+    // The board matches the screen exactly, so a pattern leaving one edge
+    // reappears on the opposite edge (the rules wrap around).
+    const cols = Math.max(4, Math.round(width / this.settings.cellSize));
+    const rows = Math.max(4, Math.round(height / (width / cols)));
     this.renderer.setPixelRatio(
       Math.min(devicePixelRatio, cols * rows > 2500 ? 1.5 : 2),
     );
     this.renderer.setSize(width, height, false);
     const cam = this.camera;
+    // Seen at the tilt, a ground depth of rows × DEPTH spans exactly `rows` units on screen.
     Object.assign(cam, {
-      left: -width / 2 / ppu,
-      right: width / 2 / ppu,
-      top: height / 2 / ppu,
-      bottom: -height / 2 / ppu,
+      left: -cols / 2,
+      right: cols / 2,
+      top: rows / 2,
+      bottom: -rows / 2,
       near: 0.1,
       far: 400,
     });
-    // Look slightly behind centre so tall plants on the back rows fill the top edge.
-    const target = new THREE.Vector3(0, 0, -0.8);
+    const target = new THREE.Vector3(0, 0, 0);
     cam.position
       .copy(target)
       .add(
