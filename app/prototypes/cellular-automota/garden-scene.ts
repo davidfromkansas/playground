@@ -432,7 +432,7 @@ export class GardenScene {
     this.dirty = false;
     // Growth is long enough to watch; it keeps going across generations.
     const grow = Math.min(1600, Math.max(700, interval * 3));
-    const wilt = Math.min(1000, Math.max(400, interval * 2));
+    const wilt = Math.min(1700, Math.max(800, interval * 3));
     this.drawPlants(now, grow, wilt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -476,6 +476,10 @@ export class GardenScene {
       const rise = ease(clamp01(grow / 0.55));
       const lift = -(1 - rise) * top * U * 0.7;
       const stretch = 0.35 + 0.65 * ease(clamp01(grow / 0.7));
+      // Dying: the stem droops toward a per-plant direction as it wilts.
+      const bendA = hash(i, 11) * Math.PI * 2;
+      const droop = ease(clamp01(die / 0.55));
+      const sink = ease(clamp01((die - 0.62) / 0.38));
       for (let v = 0; v < vox.length && n < cap; v++) {
         const [vx, vy, vz] = vox[v];
         const h = vy / top;
@@ -483,13 +487,29 @@ export class GardenScene {
         let drop = 0;
         let fade = 0;
         let spread = 1;
+        let ox = 0;
+        let oz = 0;
         if (die > 0) {
-          // Wilt: brown from the top down, then shrink and sink into the grass.
-          const local = clamp01((die - (1 - h) * 0.45) / 0.55);
-          fade = clamp01(local * 2.2);
-          const shrink = clamp01(local * 1.6 - 0.6);
-          s = 1 - ease(shrink);
-          drop = shrink * (vy + 1) * U * 0.6;
+          // Wilt: browns from the top down while the stem bends over.
+          fade = clamp01((die - (1 - h) * 0.25) / 0.45);
+          const bend = droop * h * h * top * U * 0.55;
+          ox = Math.cos(bendA) * bend;
+          oz = Math.sin(bendA) * bend;
+          drop = droop * h * h * top * U * 0.35;
+          s = 1;
+          // Outer bloom voxels come loose and flutter down to the grass.
+          if (h > 0.5 && Math.abs(vx) + Math.abs(vz) >= 2) {
+            const r = hash(i * 131 + v, 5);
+            const fall = clamp01((die - 0.2 - r * 0.25) / 0.45);
+            const a = r * Math.PI * 2;
+            ox += Math.cos(a) * fall * U * 3;
+            oz += Math.sin(a) * fall * U * 3;
+            drop += fall * fall * (vy + 0.5) * U;
+            s = 1 - 0.35 * fall;
+          }
+          // Finally everything shrinks away into the soil.
+          s *= 1 - sink;
+          drop += sink * U * 2;
         } else {
           // Grow: voxels fill in from the ground up, leaves unfold first,
           // then the bloom opens outward from its centre.
@@ -513,9 +533,9 @@ export class GardenScene {
           drop +
           (die > 0 ? 0 : lift);
         if (y < -U) continue; // Still below the soil.
-        mat[o + 12] = cx + x * U * spread + sx * vy;
+        mat[o + 12] = cx + x * U * spread + sx * vy + ox;
         mat[o + 13] = y;
-        mat[o + 14] = cz + z * U * spread + sz * vy;
+        mat[o + 14] = cz + z * U * spread + sz * vy + oz;
         mat[o + 15] = 1;
         const jitter = shade * (0.94 + hash(i * 97 + v, 3) * 0.12);
         const c = n * 3;
