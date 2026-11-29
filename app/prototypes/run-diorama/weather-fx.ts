@@ -25,7 +25,7 @@ export class WeatherFx {
     // Wind moves clouds and slants the rain, scaled down to toy speeds.
     const [wx, wz] = sky.wind;
     this.drift = [wx * 0.6, wz * 0.6];
-    const count = Math.round(sky.cloud * 9 + (sky.cloud > 0.05 ? 1 : 0));
+    const count = sky.cloud < 0.12 ? 0 : Math.round(2 + sky.cloud * 7);
     const grey =
       Math.min(1, sky.cloud * 1.2) * (sky.rain || sky.snow ? 1 : 0.6);
     const mat = new THREE.MeshStandardMaterial({
@@ -38,7 +38,7 @@ export class WeatherFx {
     for (let i = 0; i < count; i++) {
       const puffs: THREE.BufferGeometry[] = [];
       const n = 4 + Math.floor(hash(i, 2.1) * 4);
-      const size = 4 + hash(i, 3.3) * 4;
+      const size = 2.2 + hash(i, 3.3) * 2.2;
       for (let k = 0; k < n; k++) {
         const r = size * (0.55 + hash(i, k + 0.5) * 0.5);
         puffs.push(
@@ -54,7 +54,7 @@ export class WeatherFx {
       const mesh = new THREE.Mesh(mergeGeometries(puffs)!, mat);
       mesh.position.set(
         (hash(i, 11) - 0.5) * SPAN * 2,
-        44 + hash(i, 13) * 14,
+        50 + hash(i, 13) * 12,
         (hash(i, 17) - 0.5) * SPAN * 2,
       );
       mesh.rotation.y = hash(i, 19) * Math.PI;

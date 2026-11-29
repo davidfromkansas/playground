@@ -395,6 +395,9 @@ function note(
   seen.set(layer, set);
 }
 
+const elementsCount = (b: unknown[], r: unknown[], a: unknown[]) =>
+  `${b.length} building pieces, ${r.length} street pieces, ${a.length} land and water pieces`;
+
 /** Streets, buildings, land use, water and trees for the square from Overture. */
 export async function loadOverture(f: Frame): Promise<MapFeatures> {
   const c = new AbortController();
@@ -449,10 +452,13 @@ export async function loadOverture(f: Frame): Promise<MapFeatures> {
     ]);
     if (!logged) {
       logged = true;
+      const keys = Object.fromEntries(
+        [...seen].map(([k, v]) => [k, [...v].join(" | ")]),
+      );
+      // Kept on window for checking the tag mapping in devtools.
+      (window as unknown as { __overture?: unknown }).__overture = keys;
       console.info(
-        "Run Diorama: Overture",
-        rel,
-        Object.fromEntries([...seen].map(([k, v]) => [k, [...v].join(" | ")])),
+        `Run Diorama: Overture ${rel}, ${elementsCount(buildings, roads, base)}`,
       );
     }
     const elements = [...base, ...roads, ...buildings];
