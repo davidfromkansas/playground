@@ -17,7 +17,7 @@ type Tower = {
   color: string;
   width: number;
 };
-type Span = { road: Road; towers: Tower[] };
+type Span = { road: Road; ids: number[]; towers: Tower[] };
 
 /** Resamples a line so no step is longer than `step` meters. */
 function resample(line: Point[], step: number): Point[] {
@@ -32,45 +32,73 @@ function resample(line: Point[], step: number): Point[] {
   return out;
 }
 
+/** Ramp grade on and off a bridge (rise per meter along the deck). */
+const GRADE = 0.045;
+
 /**
- * Bridges as raised decks with railings, towers, cables and piers. Deck
- * heights and towers come from Google's scan when it has been measured
- * (`measure`); before that, decks get a gentle arch. Bridge roads keep their
- * deck heights in `road.heights`, which the traffic reads.
+ * Bridges as raised decks with railings, towers, cables and piers.
+ *
+ * Map data splits one bridge into many pieces (each carriageway, ramp,
+ * walkway and track, cut wherever a lane changes), so the pieces are joined
+ * into a network first: pieces that share an end share a deck height, so
+ * there are no steps or zig-zags at the joins. A deck climbs at a gentle
+ * grade from every end that lands on the ground and levels off at a
+ * clearance that grows with the bridge's length. Once Google's scan has
+ * been measured (`measure`), its deck heights nudge the profile where they
+ * agree with it, and only real towers (tall, narrow, on long bridges) get
+ * towers and cables. Bridge roads keep their deck heights in `road.heights`,
+ * which the traffic reads.
  */
 export class Bridges {
   readonly group = new THREE.Group();
   private spans: Span[] = [];
+  /** Network nodes: position, deck height, and whether the end is on land. */
+  private nodes: { p: Point; h: number; fixed: boolean; comp: number }[] = [];
+  private edges: [number, number, number][] = [];
+  private comps: { length: number }[] = [];
 
   constructor(
     roads: Road[],
     private y: (x: number, z: number) => number,
     private size: number,
   ) {
+    const ends = new Map<string, number>();
+    const endCount = new Map<number, number>();
+    const node = (p: Point, shared: boolean) => {
+      if (shared) {
+        const key = `${Math.round(p[0] / 2)},${Math.round(p[1] / 2)}`;
+        const at = ends.get(key);
+        if (at !== undefined) {
+          endCount.set(at, (endCount.get(at) ?? 0) + 1);
+          return at;
+        }
+        ends.set(key, this.nodes.length);
+        endCount.set(this.nodes.length, 1);
+      }
+      this.nodes.push({ p, h: 0, fixed: false, comp: -1 });
+      return this.nodes.length - 1;
+    };
     for (const road of roads) {
       if (!road.bridge || road.line.length < 2) continue;
       road.line = resample(road.line, STEP);
       const n = road.line.length;
-      const [y0, y1] = [
-        this.ground(road.line[0]),
-        this.ground(road.line[n - 1]),
-      ];
-      let len = 0;
-      for (let i = 1; i < n; i++)
-        len += Math.hypot(
-          road.line[i][0] - road.line[i - 1][0],
-          road.line[i][1] - road.line[i - 1][1],
-        );
-      const lift = Math.min(35, len * 0.05);
-      road.heights = road.line.map((p, i) => {
-        const t = i / (n - 1);
-        return Math.max(
-          y0 + (y1 - y0) * t + lift * Math.sin(Math.PI * t),
-          this.ground(p) + 1,
-        );
-      });
-      this.spans.push({ road, towers: [] });
+      const ids = road.line.map((p, i) => node(p, i === 0 || i === n - 1));
+      for (let i = 1; i < n; i++) {
+        const [a, b] = [road.line[i - 1], road.line[i]];
+        this.edges.push([
+          ids[i - 1],
+          ids[i],
+          Math.hypot(b[0] - a[0], b[1] - a[1]),
+        ]);
+      }
+      this.spans.push({ road, ids, towers: [] });
     }
+    // An end that only one piece uses joins an ordinary road: it is on land.
+    for (const [id, count] of endCount)
+      if (count === 1 && this.inside(this.nodes[id].p))
+        this.nodes[id].fixed = true;
+    this.components();
+    this.profile();
     this.build();
   }
 
@@ -87,11 +115,116 @@ export class Bridges {
     return Math.abs(x) < h && Math.abs(z) < h;
   }
 
+  private neighbours() {
+    const adj: [number, number][][] = this.nodes.map(() => []);
+    for (const [a, b, l] of this.edges) {
+      adj[a].push([b, l]);
+      adj[b].push([a, l]);
+    }
+    return adj;
+  }
+
+  /** Groups joined pieces into whole bridges and measures each one's length. */
+  private components() {
+    const adj = this.neighbours();
+    for (let s = 0; s < this.nodes.length; s++) {
+      if (this.nodes[s].comp >= 0) continue;
+      const c = this.comps.length;
+      let length = 0;
+      const stack = [s];
+      this.nodes[s].comp = c;
+      while (stack.length) {
+        const a = stack.pop()!;
+        for (const [b, l] of adj[a]) {
+          length += l / 2;
+          if (this.nodes[b].comp < 0) {
+            this.nodes[b].comp = c;
+            stack.push(b);
+          }
+        }
+      }
+      this.comps.push({ length });
+    }
+  }
+
+  /**
+   * Deck heights: from each landing, climb at GRADE (a shortest-path search
+   * over the network, so every piece agrees at the joins), then level off at
+   * the bridge's clearance and never dip below the ground.
+   */
+  private profile() {
+    const adj = this.neighbours();
+    const cost = this.nodes.map(() => Infinity);
+    const queue: [number, number][] = [];
+    const landings = new Map<number, number[]>();
+    this.nodes.forEach((nd, i) => {
+      if (!nd.fixed) return;
+      const g = this.ground(nd.p);
+      cost[i] = g;
+      queue.push([g, i]);
+      const list = landings.get(nd.comp) ?? [];
+      list.push(g);
+      landings.set(nd.comp, list);
+    });
+    // Small networks: a simple sorted queue is plenty.
+    while (queue.length) {
+      queue.sort((a, b) => b[0] - a[0]);
+      const [c, a] = queue.pop()!;
+      if (c > cost[a]) continue;
+      for (const [b, l] of adj[a]) {
+        const nc = c + l * GRADE;
+        if (nc < cost[b]) {
+          cost[b] = nc;
+          queue.push([nc, b]);
+        }
+      }
+    }
+    this.nodes.forEach((nd, i) => {
+      const { length } = this.comps[nd.comp];
+      const clear = Math.min(42, Math.max(4, length * 0.04));
+      const lands = landings.get(nd.comp);
+      const base = lands
+        ? [...lands].sort((a, b) => a - b)[Math.floor(lands.length / 2)]
+        : this.ground(nd.p);
+      const top = base + clear;
+      nd.h = Math.max(Math.min(cost[i], top), this.ground(nd.p) + 1.5);
+    });
+    this.smooth(4);
+    this.apply();
+  }
+
+  /** Evens out the deck over the network, keeping landings where they are. */
+  private smooth(rounds: number) {
+    const adj = this.neighbours();
+    for (let r = 0; r < rounds; r++) {
+      const next = this.nodes.map((nd, i) => {
+        if (nd.fixed || !adj[i].length) return nd.h;
+        let s = nd.h,
+          w = 1;
+        for (const [b] of adj[i]) {
+          s += this.nodes[b].h;
+          w++;
+        }
+        return s / w;
+      });
+      next.forEach((h, i) => {
+        const nd = this.nodes[i];
+        nd.h = Math.max(h, this.ground(nd.p) + 1.5);
+      });
+    }
+  }
+
+  private apply() {
+    for (const { road, ids } of this.spans)
+      road.heights = ids.map((id) => this.nodes[id].h);
+  }
+
   /** Reads deck heights and towers from the scan, then rebuilds. */
   measure(cap: Capture) {
-    const towers: (Tower & { span: Span })[] = [];
+    const towers: (Tower & { span: Span; comp: number })[] = [];
+    const sums = this.nodes.map(() => [0, 0]);
     for (const span of this.spans) {
-      const { road } = span;
+      const { road, ids } = span;
       const n = road.line.length;
       const raw: number[] = [],
         peak: number[] = [],
@@ -132,16 +265,21 @@ export class Bridges {
           .sort((a, b) => a - b);
         return w.length ? w[Math.floor(w.length * 0.3)] : NaN;
       });
-      road.heights = road.heights!.map((old, i) => {
-        const d = deck[i];
-        return Number.isNaN(d)
-          ? old
-          : Math.max(d, this.ground(road.line[i]) + 1);
+      deck.forEach((d, i) => {
+        const nd = this.nodes[ids[i]];
+        // Trust the scan only near the expected deck: it also sees water,
+        // buildings beside the bridge and the roadway below a double deck.
+        if (Number.isNaN(d) || Math.abs(d - nd.h) > 12) return;
+        sums[ids[i]][0] += d;
+        sums[ids[i]][1]++;
       });
-      // Towers: runs of points standing well above the deck.
+      // Towers: short runs of points standing far above the deck, only on
+      // long bridges (a building beside a ramp is not a tower).
+      const comp = this.nodes[ids[0]].comp;
+      if (this.comps[comp].length < 250) continue;
       let run: number[] = [];
       const flush = () => {
-        if (run.length) {
+        if (run.length && run.length <= 10) {
           let top = -Infinity,
             at = run[0];
           for (const i of run) if (peak[i] > top) [top, at] = [peak[i], i];
@@ -162,9 +300,11 @@ export class Bridges {
           );
           towers.push({
             span,
+            comp,
             p: road.line[at],
             dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
-            base: Math.min(this.ground(road.line[at]), road.heights![at]) - 1,
+            base:
+              Math.min(this.ground(road.line[at]), this.nodes[ids[at]].h) - 1,
             top,
             color: "#" + c.getHexString(),
             width: road.width,
@@ -173,26 +313,33 @@ export class Bridges {
         run = [];
       };
       for (let i = 0; i < n; i++) {
-        if (peak[i] - road.heights[i] > 10 && this.inside(road.line[i]))
+        if (peak[i] - this.nodes[ids[i]].h > 18 && this.inside(road.line[i]))
           run.push(i);
         else flush();
       }
       flush();
-      span.towers = [];
     }
+    this.nodes.forEach((nd, i) => {
+      const [s, c] = sums[i];
+      if (c && !nd.fixed) nd.h = Math.max(s / c, this.ground(nd.p) + 1.5);
+    });
+    this.smooth(3);
+    this.apply();
+    for (const span of this.spans) span.towers = [];
     // Parallel decks (roadway, walkway, tracks) see the same tower: keep one,
-    // on the widest deck, which also carries the cables.
+    // on the widest deck, which also carries the cables. At most two a bridge.
     towers.sort((a, b) => b.width - a.width || b.top - a.top);
     const kept: typeof towers = [];
     for (const t of towers) {
       const twin = kept.find(
-        (k) => Math.hypot(k.p[0] - t.p[0], k.p[1] - t.p[1]) < 30,
+        (k) => Math.hypot(k.p[0] - t.p[0], k.p[1] - t.p[1]) < 40,
       );
       if (twin) {
         twin.top = Math.max(twin.top, t.top);
         twin.width = Math.max(twin.width, t.width + 8);
         continue;
       }
+      if (kept.filter((k) => k.comp === t.comp).length >= 2) continue;
       kept.push(t);
     }
     for (const t of kept) t.span.towers.push(t);
@@ -229,12 +376,50 @@ export class Bridges {
     const towerParts: THREE.BufferGeometry[] = [];
     const cables: THREE.BufferGeometry[] = [];
 
-    for (const { road, towers } of this.spans) {
+    const deckHalf = (r: Road) =>
+      (r.kind === "road" ? r.width + 2 : r.kind === "rail" ? 7 : 4.5) / 2;
+    // Every deck sample in a coarse grid, so a railing that faces another
+    // deck right beside it (a twin carriageway or walkway) can be left out
+    // and the pair reads as one wide bridge.
+    const CELL = 24;
+    const grid = new Map<
+      string,
+      { x: number; z: number; h: number; half: number; s: number }[]
+    >();
+    this.spans.forEach(({ road }, si) =>
+      road.line.forEach(([x, z], i) => {
+        const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+        const list = grid.get(key) ?? [];
+        list.push({ x, z, h: road.heights![i], half: deckHalf(road), s: si });
+        grid.set(key, list);
+      }),
+    );
+    const covered = (x: number, z: number, h: number, self: number) => {
+      const cx = Math.floor(x / CELL),
+        cz = Math.floor(z / CELL);
+      for (let a = cx - 1; a <= cx + 1; a++)
+        for (let b = cz - 1; b <= cz + 1; b++)
+          for (const q of grid.get(`${a},${b}`) ?? [])
+            if (
+              q.s !== self &&
+              Math.abs(q.h - h) < 3 &&
+              Math.hypot(q.x - x, q.z - z) < q.half + 2
+            )
+              return true;
+      return false;
+    };
+    const towered = new Set(
+      this.spans
+        .filter((sp) => sp.towers.length)
+        .map((sp) => this.nodes[sp.ids[0]].comp),
+    );
+
+    for (const [si, { road, towers, ids }] of this.spans.entries()) {
       const L = road.line,
         H = road.heights!;
-      const w =
-        road.kind === "road" ? road.width + 2 : road.kind === "rail" ? 7 : 4.5;
-      const half = w / 2;
+      const half = deckHalf(road);
+      const w = half * 2;
+      const hasTowers = towered.has(this.nodes[ids[0]].comp);
       const deckColor = DECK[road.kind];
       const across = (i: number): Point => {
         const a = L[Math.max(0, i - 1)],
@@ -262,6 +447,17 @@ export class Bridges {
           deckColor,
         );
         for (const s of [-half, half]) {
+          const out = s + Math.sign(s) * 2.5;
+          if (
+            covered(L[i][0] + n0[0] * out, L[i][1] + n0[1] * out, h0, si) &&
+            covered(
+              L[i + 1][0] + n1[0] * out,
+              L[i + 1][1] + n1[1] * out,
+              h1,
+              si,
+            )
+          )
+            continue;
           quad(
             P(i, n0, s, h0 - 1.6),
             P(i + 1, n1, s, h1 - 1.6),
@@ -287,7 +483,7 @@ export class Bridges {
         // Piers hold up decks that have no towers.
         sincePier += STEP;
         const g = this.ground(L[i]);
-        if (!towers.length && sincePier >= 48 && h0 - g > 5) {
+        if (!hasTowers && sincePier >= 48 && h0 - g > 5) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
           pier.rotateY(
@@ -334,10 +530,19 @@ export class Bridges {
       const first = L.findIndex((p) => this.inside(p));
       let last = L.length - 1;
       while (last > 0 && !this.inside(L[last])) last--;
-      anchors.push({ p: L[first], h: H[first] + 1, idx: first });
+      // Side cables come down to the deck about half a main span out
+      // from each end tower (or where this piece of deck ends).
+      const tIdx = ordered.map((t) => L.indexOf(t.p));
+      const reach =
+        tIdx.length > 1
+          ? Math.round((tIdx[tIdx.length - 1] - tIdx[0]) / 2)
+          : 25;
+      const a0 = Math.max(first, tIdx[0] - reach),
+        a1 = Math.min(last, tIdx[tIdx.length - 1] + reach);
+      anchors.push({ p: L[a0], h: H[a0] + 1, idx: a0 });
       for (const t of ordered)
         anchors.push({ p: t.p, h: t.top - 2, idx: L.indexOf(t.p) });
-      anchors.push({ p: L[last], h: H[last] + 1, idx: last });
+      anchors.push({ p: L[a1], h: H[a1] + 1, idx: a1 });
       const half2 = t0Width(ordered) / 2 + 3;
       for (let a = 0; a < anchors.length - 1; a++) {
         const A = anchors[a],

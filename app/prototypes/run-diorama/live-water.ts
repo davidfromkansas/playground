@@ -44,6 +44,20 @@ export function waterMask(f: Frame, features: MapFeatures, size = 512) {
     g.lineWidth = Math.max(1.5, w.width * k);
     g.stroke();
   }
+  // Piers stand in the water: cut them out so the shore foam wraps them.
+  g.fillStyle = g.strokeStyle = "#000";
+  for (const p of features.piers ?? []) {
+    g.beginPath();
+    if (p.ring) {
+      p.ring.forEach((q, i) => (i ? g.lineTo(...px(q)) : g.moveTo(...px(q))));
+      g.closePath();
+      g.fill();
+    } else if (p.line) {
+      p.line.forEach((q, i) => (i ? g.lineTo(...px(q)) : g.moveTo(...px(q))));
+      g.lineWidth = Math.max(1, p.width * k);
+      g.stroke();
+    }
+  }
   return any ? c : null;
 }
 

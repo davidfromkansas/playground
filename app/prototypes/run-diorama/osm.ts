@@ -38,6 +38,7 @@ export function overpassQuery(f: Frame) {
   way["landuse"]${b};
   way["leisure"]${b};
   way["amenity"="parking"]${b};
+  way["man_made"~"^(pier|breakwater|groyne)$"]${b};
   relation["type"="multipolygon"]["natural"]${b};
   relation["type"="multipolygon"]["landuse"]${b};
   relation["type"="multipolygon"]["leisure"]${b};
@@ -121,6 +122,8 @@ const ROAD_WIDTH: Record<string, number> = {
   service: 4,
   track: 3,
 };
+const PIERS = new Set(["pier", "breakwater", "groyne"]);
+
 const PATHS = new Set([
   "footway",
   "path",
@@ -223,6 +226,7 @@ export function parseFeatures(
     buildings: [],
     trees: [],
     waterways: [],
+    piers: [],
   };
   const outlines: Building[] = [],
     parts: Building[] = [];
@@ -270,7 +274,13 @@ export function parseFeatures(
         el.geometry[0].lat === el.geometry[el.geometry.length - 1].lat &&
         el.geometry[0].lon === el.geometry[el.geometry.length - 1].lon;
       const bridge = !!t.bridge && t.bridge !== "no";
-      if (t.highway && !t.area) {
+      if (PIERS.has(t.man_made ?? "")) {
+        const width = t.man_made === "pier" ? 5 : 7;
+        if (closed) {
+          const ring = clipRing(open(line), half);
+          if (ring.length >= 3) out.piers!.push({ ring, width });
+        } else out.piers!.push({ line, width });
+      } else if (t.highway && !t.area) {
         if (PATHS.has(t.highway))
           out.roads.push({ width: 2.2, kind: "path", line, bridge });
         else if (ROAD_WIDTH[t.highway])

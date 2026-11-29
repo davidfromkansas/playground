@@ -134,7 +134,12 @@ export type MapFeatures = {
   buildings: Building[];
   trees: Point[];
   waterways: Road[];
+  /** Piers, breakwaters and groynes: decks standing just above the water. */
+  piers?: Pier[];
 };
+
+/** A pier as an outline (`ring`) or, for narrow ones, a centre line. */
+export type Pier = { ring?: Point[]; line?: Point[]; width: number };
 
 /** Elevation grid in meters, `n` × `n` samples spanning the whole square. */
 export type Terrain = {

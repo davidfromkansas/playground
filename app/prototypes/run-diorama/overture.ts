@@ -249,6 +249,11 @@ function baseTags(layer: string, p: Record<string, unknown>): Tags | null {
       return { natural: cls === "meadow" ? "grassland" : cls };
     return null;
   }
+  if (layer === "infrastructure") {
+    for (const kind of ["pier", "breakwater", "groyne"])
+      if (cls === kind || sub === kind) return { man_made: kind };
+    return null;
+  }
   if (layer === "land_use") {
     const map: Record<string, Tags> = {
       park: { leisure: "park" },
@@ -479,7 +484,7 @@ export async function loadOverture(f: Frame): Promise<MapFeatures> {
           // Points are only kept for trees; lines only for waterways.
           if (!t) return null;
           if (feat.type === 1 && t.natural !== "tree") return null;
-          if (feat.type === 2 && !t.waterway) return null;
+          if (feat.type === 2 && !t.waterway && !t.man_made) return null;
           if (feat.type === 3 && (t.waterway || t.natural === "tree"))
             return null;
           return t;

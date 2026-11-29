@@ -12,6 +12,7 @@ import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
+import { pierMesh } from "./piers";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
 import { WeatherFx } from "./weather-fx";
@@ -324,6 +325,8 @@ export class DioramaScene {
         this.water.setWeather(this.sky?.wind ?? null, this.sky?.cloud ?? 0);
         this.root.add(this.water.mesh);
       }
+      const piers = pierMesh(features.piers ?? [], y);
+      if (piers) this.root.add(piers);
       this.buildingsMesh = this.buildings(features.buildings, y);
       if (this.buildingsMesh) this.root.add(this.buildingsMesh);
       const data = mask.getImageData(
