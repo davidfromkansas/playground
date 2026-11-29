@@ -71,7 +71,7 @@ export function RunCarousel({
 
   if (runs.length < 2) return null;
   return (
-    <section aria-label="Runs" className="mt-4">
+    <section aria-label="Runs" className="mt-4 min-w-0">
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 className="text-sm font-medium">
           Your runs{" "}

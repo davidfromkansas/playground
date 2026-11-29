@@ -46,7 +46,7 @@ export default function RunDiorama() {
         through it.
       </p>
       <div className="workbench">
-        <div>
+        <div className="min-w-0">
           <DioramaView
             run={run}
             settings={settings}
