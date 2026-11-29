@@ -57,15 +57,15 @@ export function RunCarousel({
   const step = (d: number) =>
     pick(runs[(index + d + runs.length) % runs.length].id);
 
-  // Keep the chosen card in view.
+  // Keep the chosen card in view, scrolling only the strip (not the page).
   useEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>(
-      `[data-run="${run.id}"]`,
-    );
-    el?.scrollIntoView({
+    const box = list.current;
+    const el = box?.querySelector<HTMLElement>(`[data-run="${run.id}"]`);
+    if (!box || !el) return;
+    box.scrollTo({
+      left:
+        el.offsetLeft - box.offsetLeft - (box.clientWidth - el.clientWidth) / 2,
       behavior: "smooth",
-      block: "nearest",
-      inline: "center",
     });
   }, [run.id]);
 
