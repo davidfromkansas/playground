@@ -8,6 +8,7 @@ import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
 import { facadeTile } from "./facade";
 import { GoogleCity } from "./google-tiles";
+import { LiveWater, waterMask } from "./live-water";
 import {
   applyReadings,
   readBuilding,
@@ -48,6 +49,7 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   private google?: GoogleCity;
   private rooftopGroup?: THREE.Group;
+  private water?: LiveWater;
   /** What the toy buildings were built from, to rebuild them from Google's scan. */
   private toy?: {
     features: NonNullable<SceneData["features"]>;
@@ -210,6 +212,11 @@ export class DioramaScene {
 
     if (features && (!tilesKey || toy)) {
       this.toy = { features, y };
+      const wet = waterMask(f, features);
+      if (wet) {
+        this.water = new LiveWater(f, t, wet, y);
+        this.root.add(this.water.mesh);
+      }
       this.buildingsMesh = this.buildings(features.buildings, y);
       if (this.buildingsMesh) this.root.add(this.buildingsMesh);
       const data = mask.getImageData(
@@ -659,6 +666,10 @@ export class DioramaScene {
     this.frame = requestAnimationFrame(this.loop);
     this.controls.update();
     this.google?.update();
+    if (this.water) {
+      this.water.update(this.renderer, now);
+      this.dirty = true;
+    }
     const animating = this.opts.animate && !this.reduced && !!this.tube;
     if (this.tube && this.curve && this.runner) {
       const total = this.tube.geometry.index!.count;
@@ -689,6 +700,9 @@ export class DioramaScene {
   private clear() {
     this.google?.dispose();
     this.google = undefined;
+    if (this.water) this.root.remove(this.water.mesh);
+    this.water?.dispose();
+    this.water = undefined;
     for (const child of [...this.root.children]) {
       this.root.remove(child);
       child.traverse((o) => {
