@@ -241,7 +241,7 @@ void main() {
   float glint = pow(max(dot(reflect(-sun, n), view), 0.0), 40.0);
   c += step(0.5, glint) * 0.55;
   // Whitecaps on the highest crests.
-  c = mix(c, foam, step(0.82, vCrest + 0.12 * sin(vWorld.x * 0.7 + vWorld.z * 0.5 + time * 3.0)) * 0.9);
+  c = mix(c, foam, step(1.25, vCrest + 0.08 * sin(vWorld.x * 0.7 + vWorld.z * 0.5 + time * 3.0)) * 0.85);
   // Foam along the shore, where the soft mask fades.
   float shore = 1.0 - smoothstep(0.35, 0.62, m);
   c = mix(c, foam, step(0.45, shore + 0.15 * sin(time * 2.0 + vWorld.x + vWorld.z)));

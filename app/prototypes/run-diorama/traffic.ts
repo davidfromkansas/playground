@@ -55,20 +55,28 @@ export class Traffic {
     size: number,
   ) {
     const lanes: Lane[] = [];
+    const half = size / 2 - 6;
+    const inside = ([x, z]: Point) => Math.abs(x) < half && Math.abs(z) < half;
     for (const r of roads) {
       if (r.kind !== "road" || r.width < 6 || r.line.length < 2) continue;
-      const cum = [0];
-      for (let i = 1; i < r.line.length; i++)
-        cum.push(
-          cum[i - 1] +
-            Math.hypot(
-              r.line[i][0] - r.line[i - 1][0],
-              r.line[i][1] - r.line[i - 1][1],
-            ),
-        );
-      const length = cum[cum.length - 1];
-      if (length > 30)
-        lanes.push({ pts: r.line, cum, length, offset: r.width * 0.25 });
+      // Only the stretches inside the square carry cars.
+      const pieces: Point[][] = [[]];
+      for (const p of r.line) {
+        if (inside(p)) pieces[pieces.length - 1].push(p);
+        else if (pieces[pieces.length - 1].length) pieces.push([]);
+      }
+      for (const pts of pieces) {
+        if (pts.length < 2) continue;
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++)
+          cum.push(
+            cum[i - 1] +
+              Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]),
+          );
+        const length = cum[cum.length - 1];
+        if (length > 30)
+          lanes.push({ pts, cum, length, offset: r.width * 0.25 });
+      }
     }
     const total = lanes.reduce((a, l) => a + l.length, 0);
     // About one car per 70 m of street, capped for speed.
