@@ -5,7 +5,9 @@ export const defaults: Settings = {
   cellSize: 44,
   density: 28,
   reseed: true,
-  flowers: Array.from({ length: 25 }, (_, i) => i),
+  // Every flower except orchid, lily, bird of paradise, bleeding heart,
+  // fuchsia, calla lily and gloriosa lily, which start switched off.
+  flowers: [0, 1, 2, 3, 5, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 23],
 };
 /** Species names, in the order species.ts builds them. */
 export const flowerNames = [

@@ -16,8 +16,13 @@ export default function CellularAutomota() {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
       // Older saves have no flower list; they get every flower.
       const full = stored && { flowers: defaults.flowers, ...stored };
-      // Saves from when there were 16 flowers, all on, also get the new ones.
-      if (full && Array.isArray(full.flowers) && full.flowers.length === 16)
+      // Saves with every flower on (16 or 25 of them, from before the
+      // default list existed) switch to the default list.
+      if (
+        full &&
+        Array.isArray(full.flowers) &&
+        (full.flowers.length === 16 || full.flowers.length === 25)
+      )
         full.flowers = defaults.flowers;
       if (isSettings(full)) setSettings(full);
     } catch {
