@@ -98,6 +98,8 @@ export class DioramaScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // For poking at the scene from devtools while tuning.
+    (window as unknown as { __diorama?: unknown }).__diorama = this;
 
     // Cool sky fill and a green bounce from the ground, against a warm sun.
     this.sun.position.set(-70, 120, 45);
