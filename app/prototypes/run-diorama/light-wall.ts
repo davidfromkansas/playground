@@ -73,10 +73,10 @@ void main() {
   float cell = floor(along * 1.5);
   float sx = fract(along * 1.5);
   float sy = fract(h(cell) - time * (0.25 + 0.3 * h(cell + 3.1)));
-  float spark = smoothstep(0.12, 0.0, abs(sx - 0.5)) * smoothstep(0.06, 0.0, abs(v - sy))
+  float spark = (1.0 - smoothstep(0.0, 0.12, abs(sx - 0.5))) * (1.0 - smoothstep(0.0, 0.06, abs(v - sy)))
     * step(0.55, h(cell + 7.7)) * (1.0 - v);
   // A brighter crest where the route is still being drawn.
-  float head = smoothstep(0.03, 0.0, progress - u) * step(progress, 0.999);
+  float head = (1.0 - smoothstep(0.0, 0.03, progress - u)) * step(progress, 0.999);
   float glow = rise * col * bands + spark * 0.6 + head * (1.0 - v) * 0.6;
   // The route's own orange, see-through, fading out as it rises.
   gl_FragColor = vec4(color, clamp(glow * 0.6, 0.0, 0.75));

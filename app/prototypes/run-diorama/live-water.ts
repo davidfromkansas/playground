@@ -284,7 +284,7 @@ vec2 slope(vec2 p, float px, out float maxH) {
   // Fine ripple texture: flowing noise in three octaves along the wind.
   vec2 wd = normalize(wind);
   float s = rippleScale;
-  float amp = 0.11;
+  float amp = 0.16;
   for (int i = 0; i < 3; i++) {
     float fade = 1.0 - smoothstep(0.25, 0.5, px / s);
     vec2 q = p / s;
@@ -318,9 +318,9 @@ void main() {
   // through the crests, wrapped sun on the slopes facing it.
   float depth = smoothstep(0.35, 0.95, mk.g);
   vec3 body = mix(shallow, deep, depth);
-  body = mix(body, crestColor, pow(crest, 2.5) * 0.55);
+  body = mix(body, crestColor, pow(crest, 3.0) * 0.4);
   float wrap = clamp((dot(n, sun) + 0.3) / 1.3, 0.0, 1.0);
-  body *= 0.55 + 0.75 * wrap;
+  body *= 0.75 + 0.4 * wrap;
 
   // Reflection: the mirrored scene, wobbled by the waves, else the sky.
   vec3 r = reflect(-v, n);

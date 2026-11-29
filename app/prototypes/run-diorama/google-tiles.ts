@@ -81,7 +81,15 @@ export class GoogleCity {
     };
     // A bad key can fail inside the auth step without a root load-error, so
     // also give up if nothing at all has loaded after a while.
-    this.failTimer = setTimeout(fail, 25_000);
+    // The clock only runs while the page is visible: hidden tabs pause
+    // drawing, so tiles can't load there and that isn't a failure.
+    let waited = 0;
+    const check = () => {
+      if (!document.hidden) waited += 5_000;
+      if (waited >= 25_000) fail();
+      else this.failTimer = setTimeout(check, 5_000);
+    };
+    this.failTimer = setTimeout(check, 5_000);
     const tiles = new TilesRenderer();
     tiles.registerPlugin(
       new GoogleCloudAuthPlugin({ apiToken: opts.key, autoRefreshToken: true }),
