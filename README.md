@@ -1,5 +1,7 @@
 # playground
 
+**See all prototypes:** [davidfromkansas.com/playground](https://davidfromkansas.com/playground/)
+
 ## Install the /playground skill
 
 **Any coding agent** (Claude Code, Codex, Cursor, Gemini CLI, Copilot and more) — paste this in a terminal and pick your agents when asked:
