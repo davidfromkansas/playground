@@ -159,7 +159,7 @@ export class LiveWater {
         reflectMatrix: { value: new THREE.Matrix4() },
         hasReflect: { value: 0 },
         // Ripple size in model meters, and how fast and which way they run.
-        rippleScale: { value: f.size / 70 },
+        rippleScale: { value: f.size / 55 },
         wind: { value: new THREE.Vector2(0.86, 0.5) },
         calm: { value: 0.5 },
         deep: { value: col("#1a63a8") },
@@ -218,7 +218,7 @@ vec2 ripples(vec2 p, float px, out float crest) {
     float fade = 1.0 - smoothstep(0.25, 0.5, px / lambda);
     vec3 warp = noised(p / (rippleScale * 3.0) + fi * 7.3);
     float ph = k * dot(d, p) - time * sqrt(9.81 * k) * 0.9 + warp.x * 2.4 + fi * 1.7;
-    float a = 0.22 / k * fade;
+    float a = 0.07 / k * fade;
     g += a * cos(ph) * (k * d + warp.yz * 2.4 / (rippleScale * 3.0));
     crest += a * k * sin(ph);
   }
@@ -228,7 +228,7 @@ vec2 ripples(vec2 p, float px, out float crest) {
     float fade = 1.0 - smoothstep(0.25, 0.5, px / s);
     vec2 flow = wd * time * (0.6 + float(i) * 0.5) / s;
     vec3 nz = noised(p / s + flow + float(i) * 19.1);
-    g += nz.yz * 0.16 * fade;
+    g += nz.yz * 0.05 * fade;
     s *= 0.48;
   }
   return g;
@@ -242,7 +242,10 @@ void main() {
   float crest;
   vec2 grad = ripples(vBase, px, crest);
   // Wind sets how rough the surface is; a calm day is close to a mirror.
-  float rough = mix(0.45, 1.25, calm);
+  float rough = mix(0.5, 1.0, calm);
+  // Gusts: wide patches of ripples drifting over glassy calm (cat's paws).
+  vec3 gust = noised(vBase / (rippleScale * 14.0) - normalize(wind) * time * 0.03);
+  rough *= 0.25 + 0.75 * smoothstep(-0.35, 0.45, gust.x);
   vec3 n = normalize(vec3(-grad.x * rough, 1.0, -grad.y * rough));
 
   vec3 v = normalize(cameraPosition - vWorld);
@@ -266,7 +269,7 @@ void main() {
   vec3 sky = mix(skyHorizon, skyZenith, smoothstep(0.0, 0.7, r.y));
   vec3 refl = sky;
   if (hasReflect > 0.5) {
-    vec2 ruv = vReflect.xy / vReflect.w + n.xz * 0.045;
+    vec2 ruv = vReflect.xy / vReflect.w + n.xz * 0.02;
     vec4 scene = texture2D(tReflect, ruv);
     refl = mix(sky, scene.rgb, scene.a);
   }
