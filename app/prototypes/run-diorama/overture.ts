@@ -18,7 +18,9 @@ const STAC = "https://stac.overturemaps.org/catalog.json";
 /** Used when the release list can't be read. */
 const FALLBACK_RELEASE = "2026-11-18.0";
 const ZOOM = 14;
-const TIMEOUT_MS = 30_000;
+/** Whole-load budget; a single slow tile gets its own, shorter one. */
+const TIMEOUT_MS = 90_000;
+const TILE_TIMEOUT_MS = 40_000;
 
 /**
  * Range requests to the tile host. It turns away requests that carry this
@@ -46,7 +48,10 @@ class TileSource implements Source {
 let release: Promise<string> | null = null;
 /** The newest release named in Overture's catalogue. */
 function latestRelease() {
-  release ??= fetch(STAC, { referrerPolicy: "no-referrer" })
+  release ??= fetch(STAC, {
+    referrerPolicy: "no-referrer",
+    signal: AbortSignal.timeout(5000),
+  })
     .then((r) => r.json())
     .then((c: { links?: { href: string }[] }) => {
       const names = (c.links ?? [])
@@ -340,6 +345,38 @@ function toElements(
   return out;
 }
 
+/** Archives are kept between runs so their directory caches are reused. */
+const archives = new Map<string, PMTiles>();
+const archive = (url: string) => {
+  let pm = archives.get(url);
+  if (!pm) archives.set(url, (pm = new PMTiles(new TileSource(url))));
+  return pm;
+};
+
+/**
+ * One tile, tried twice, each try with its own time limit. A tile that still
+ * fails is left out (a small gap) instead of failing the whole square.
+ */
+async function tileWithRetry(
+  pm: PMTiles,
+  z: number,
+  x: number,
+  y: number,
+  signal: AbortSignal,
+) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) throw signal.reason;
+    try {
+      const s = AbortSignal.any([signal, AbortSignal.timeout(TILE_TIMEOUT_MS)]);
+      return await pm.getZxy(z, x, y, s);
+    } catch (e) {
+      if (signal.aborted) throw e;
+    }
+  }
+  console.warn(`Run Diorama: Overture tile ${z}/${x}/${y} skipped`);
+  return undefined;
+}
+
 /** Reads the square's tiles from one Overture theme archive. */
 async function readTheme(
   name: string,
@@ -348,7 +385,7 @@ async function readTheme(
   each: (layer: string, feature: VectorTileFeature) => Tags | null,
   signal: AbortSignal,
 ) {
-  const pm = new PMTiles(new TileSource(`${TILES}/${rel}/${name}.pmtiles`));
+  const pm = archive(`${TILES}/${rel}/${name}.pmtiles`);
   const header = await pm.getHeader();
   const z = Math.min(ZOOM, header.maxZoom);
   const x0 = tileX(f.west, z),
@@ -359,7 +396,7 @@ async function readTheme(
   for (let x = x0; x <= x1; x++)
     for (let y = y0; y <= y1; y++)
       jobs.push(
-        pm.getZxy(z, x, y, signal).then((tile) => {
+        tileWithRetry(pm, z, x, y, signal).then((tile) => {
           if (!tile) return [];
           const vt = new VectorTile(new PbfReader(new Uint8Array(tile.data)));
           const box: Box = {
