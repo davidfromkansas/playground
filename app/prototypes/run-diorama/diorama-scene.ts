@@ -147,6 +147,22 @@ export class DioramaScene {
       samples: 12,
     });
     this.ao.blendIntensity = 0.9;
+    // Glowing, see-through things (the light wall) shouldn't darken as if
+    // they were solid: leave them out of the occlusion pass.
+    const gtao = this.ao as unknown as {
+      _overrideVisibility: () => void;
+      _visibilityCache: THREE.Object3D[];
+    };
+    const hideLines = gtao._overrideVisibility.bind(this.ao);
+    gtao._overrideVisibility = () => {
+      hideLines();
+      this.scene.traverse((o) => {
+        if (o.userData.noAO && o.visible) {
+          o.visible = false;
+          gtao._visibilityCache.push(o);
+        }
+      });
+    };
     this.composer.addPass(this.ao);
     this.composer.addPass(new OutputPass());
     this.frame = requestAnimationFrame(this.loop);
@@ -900,7 +916,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.wall = new LightWall(
       this.curve,
       Math.min(4000, pts.length),
-      size * 0.035,
+      size * 0.025,
       palette.route,
       radius,
     );
