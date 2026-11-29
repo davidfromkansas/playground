@@ -2,9 +2,19 @@
 
 Run npm commands from this repository’s root. The personal website maintains the entry link at https://davidfromkansas.com/playground/. Vercel serves the playground.
 
+## Local setup
+
+The owner starts work with the `/playground <idea>` skill. Whatever folder the agent was opened in, work happens in a dedicated local clone per prototype at `~/playground/<slug>`, where `<slug>` is the prototype's kebab-case folder name.
+
+- If `~/playground/<slug>` does not exist, clone `https://github.com/davidfromkansas/playground.git` into it.
+- If it exists, confirm its `origin` is this repository and its working tree is clean before touching it. Stop and ask if either check fails. Never delete or overwrite the folder.
+- Run `git fetch origin` before every session so each clone tracks the latest main. Start new work on `prototype/<slug>` from `origin/main`. When returning to an open branch, merge `origin/main` into it. When its pull request is already merged, start a fresh branch from `origin/main`.
+- Run every command from inside that clone, never from the folder the agent was opened in. Run `npm ci` when `node_modules` is missing or `package-lock.json` changed.
+- Each clone holds one prototype. Do not edit another prototype from it.
+
 ## Start a prototype
 
-1. Start on a new branch from current main. Run `npm ci` at the playground package root. Install additional dependencies there only when the requested feature needs them.
+1. Follow Local setup, then start on a new branch from current main. Run `npm ci` at the repository root. Install additional dependencies there only when the requested feature needs them.
 2. Create `app/prototypes/<kebab-case-slug>/` with a thin `page.tsx`, `metadata.json`, and `HOW_IT_WORKS.md`. Build the requested prototype directly in code. Do not add an in-app creation button or creation API.
 3. Follow every rule below. Run `npm run dev` for local development. The registry discovers folders at startup and build time. Restart development after adding a folder or editing metadata.
 4. Test the real entry points at desktop width and 375px. Capture and inspect the required previews. Run the release checks, push, open a pull request, and post the working deployment URL.
