@@ -68,17 +68,26 @@ export function DioramaView({
     const timer = setTimeout(() => {
       const job = sceneFor(run, padding);
       if (tilesKey) {
-        // Photoreal mode: real hills at true scale, scanned buildings and trees.
+        // Google mode: true-scale hills. The scan shows as clay right away;
+        // once streets and outlines load, it becomes the toy city's measure.
         job.base
           .then((data) => {
             if (!live) return;
             scene.current?.build(data, 1, tilesKey);
-            setStatus({ state: "ready" });
+            setStatus((s) => (s.state === "ready" ? s : { state: "details" }));
           })
           .catch(
             (e: Error) =>
               live && setStatus({ state: "error", message: e.message }),
           );
+        job.full
+          .then((data) => {
+            if (!live) return;
+            scene.current?.build(data, 1, tilesKey);
+            setStatus({ state: "ready" });
+          })
+          // Without map data the clay scan stays, which is a fine result.
+          .catch(() => live && setStatus({ state: "ready" }));
         return;
       }
       job.base

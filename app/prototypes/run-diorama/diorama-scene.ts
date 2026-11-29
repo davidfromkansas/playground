@@ -8,6 +8,12 @@ import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
 import { facadeTile } from "./facade";
 import { GoogleCity } from "./google-tiles";
+import {
+  applyReadings,
+  readBuilding,
+  type Capture,
+  type Reading,
+} from "./google-samples";
 
 /** The model is built in meters, then scaled so the square is this many units wide. */
 const WORLD = 100;
@@ -41,6 +47,12 @@ export class DioramaScene {
   private curve?: THREE.Curve<THREE.Vector3>;
   private runner?: THREE.Mesh;
   private google?: GoogleCity;
+  private rooftopGroup?: THREE.Group;
+  /** What the toy buildings were built from, to rebuild them from Google's scan. */
+  private toy?: {
+    features: NonNullable<SceneData["features"]>;
+    y: (x: number, z: number) => number;
+  };
   /** Receives Google's required data credits while photoreal tiles show. */
   onCredits: (text: string) => void = () => {};
   /** Called when photoreal tiles can't load, so the page can fall back. */
@@ -117,6 +129,7 @@ export class DioramaScene {
     this.opts = o;
     this.controls.autoRotate = o.spin && !this.reduced;
     if (this.buildingsMesh) this.buildingsMesh.visible = o.buildings;
+    if (this.rooftopGroup) this.rooftopGroup.visible = o.buildings;
     if (this.treesGroup) this.treesGroup.visible = o.trees;
     this.start = performance.now();
     this.dirty = true;
@@ -150,9 +163,11 @@ export class DioramaScene {
     );
     surface.receiveShadow = true;
     this.root.add(surface);
+    // With map data, Google's scan is only measured (toy city); without it,
+    // the scan itself is shown, repainted as clay.
+    const toy = !!tilesKey && !!features;
     if (tilesKey) {
-      // The photoreal scan replaces the painted ground, buildings and trees.
-      surface.visible = false;
+      surface.visible = toy;
       const step = Math.max(1, Math.floor(data.route.length / 30));
       const probes = data.route
         .filter((_, i) => i % step === 0)
@@ -172,6 +187,7 @@ export class DioramaScene {
         },
         onChange: () => (this.dirty = true),
         onCredits: (text) => this.onCredits(text),
+        onCapture: toy ? (c) => this.applyCapture(c) : undefined,
         onFail: () => {
           console.warn(
             "Google 3D tiles failed to load; falling back to map models.",
@@ -192,7 +208,8 @@ export class DioramaScene {
     shadow.receiveShadow = true;
     this.root.add(shadow);
 
-    if (features && !tilesKey) {
+    if (features && (!tilesKey || toy)) {
+      this.toy = { features, y };
       this.buildingsMesh = this.buildings(features.buildings, y);
       if (this.buildingsMesh) this.root.add(this.buildingsMesh);
       const data = mask.getImageData(
@@ -206,6 +223,114 @@ export class DioramaScene {
     }
     this.routeMeshes(data.route, f.size, y);
     this.setOptions(this.opts);
+  }
+
+  /** Rebuilds the toy buildings from what Google's scan shows. */
+  private applyCapture(cap: Capture) {
+    if (!this.toy) return;
+    const { features, y } = this.toy;
+    const roofs: (Reading["rooftop"][number] & { ground: number })[] = [];
+    const list = applyReadings(
+      features.buildings.slice(0, MAX_BUILDINGS),
+      (b) => {
+        let lo = Infinity;
+        for (const [x, z] of b.ring) lo = Math.min(lo, y(x, z));
+        const r = readBuilding(cap, b, lo);
+        if (r) for (const t of r.rooftop) roofs.push({ ...t, ground: lo });
+        return r;
+      },
+    );
+    const visible = this.opts.buildings;
+    for (const old of [this.buildingsMesh, this.rooftopGroup]) {
+      if (!old) continue;
+      this.root.remove(old);
+      old.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+      });
+    }
+    this.buildingsMesh = this.buildings(list, y);
+    if (this.buildingsMesh) {
+      this.buildingsMesh.visible = visible;
+      this.root.add(this.buildingsMesh);
+    }
+    this.rooftopGroup = this.rooftops(roofs);
+    this.rooftopGroup.visible = visible;
+    this.root.add(this.rooftopGroup);
+    this.dirty = true;
+  }
+
+  /** Roof clutter where the scan shows it: boxy housings and water towers. */
+  private rooftops(items: (Reading["rooftop"][number] & { ground: number })[]) {
+    const group = new THREE.Group();
+    const boxes = items.filter((t) => !t.round),
+      towers = items.filter((t) => t.round);
+    const m = new THREE.Matrix4(),
+      q = new THREE.Quaternion(),
+      v = new THREE.Vector3(),
+      sc = new THREE.Vector3();
+    const box = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+      new THREE.MeshStandardMaterial({
+        color: palette.rooftop,
+        roughness: 0.8,
+      }),
+      Math.max(1, boxes.length),
+    );
+    boxes.forEach((t, i) => {
+      const w = Math.min(t.w, 14);
+      m.compose(
+        v.set(t.p[0], t.ground + t.base, t.p[1]),
+        q,
+        sc.set(w, Math.min(t.h, 10), w * 0.8),
+      );
+      box.setMatrixAt(i, m);
+    });
+    box.count = boxes.length;
+    const tank = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0),
+      new THREE.MeshStandardMaterial({ color: palette.tank, roughness: 0.9 }),
+      Math.max(1, towers.length),
+    );
+    const cap = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.55, 1, 14).translate(0, 0.5, 0),
+      new THREE.MeshStandardMaterial({
+        color: palette.tankRoof,
+        roughness: 0.9,
+      }),
+      Math.max(1, towers.length),
+    );
+    const legs = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 1, 6, 1, true).translate(
+        0,
+        0.5,
+        0,
+      ),
+      new THREE.MeshStandardMaterial({ color: palette.tankLegs, roughness: 1 }),
+      Math.max(1, towers.length),
+    );
+    towers.forEach((t, i) => {
+      const base = t.ground + t.base,
+        d = Math.max(3, Math.min(t.w, 6));
+      const legH = t.h * 0.3,
+        bodyH = t.h * 0.55;
+      m.compose(v.set(t.p[0], base, t.p[1]), q, sc.set(d, legH, d));
+      legs.setMatrixAt(i, m);
+      m.compose(v.set(t.p[0], base + legH, t.p[1]), q, sc.set(d, bodyH, d));
+      tank.setMatrixAt(i, m);
+      m.compose(
+        v.set(t.p[0], base + legH + bodyH, t.p[1]),
+        q,
+        sc.set(d, t.h * 0.2, d),
+      );
+      cap.setMatrixAt(i, m);
+    });
+    for (const mesh of [tank, cap, legs]) mesh.count = towers.length;
+    for (const mesh of [box, tank, cap, legs]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    return group;
   }
 
   private sides(
@@ -295,16 +420,35 @@ export class DioramaScene {
     g.setAttribute("uv", new THREE.Float32BufferAttribute(mesh.uvs, 2));
     const facade = new THREE.CanvasTexture(facadeTile());
     facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
-    facade.colorSpace = THREE.SRGBColorSpace;
+    // The tile holds masks, not colours.
+    facade.colorSpace = THREE.NoColorSpace;
     facade.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const result = new THREE.Mesh(
-      g,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        map: facade,
-        roughness: 0.85,
-      }),
-    );
+    const material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: facade,
+      roughness: 0.75,
+    });
+    const dark = new THREE.Color(palette.glassDark),
+      light = new THREE.Color(palette.glassLight);
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.glassDark = { value: dark };
+      shader.uniforms.glassLight = { value: light };
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform vec3 glassDark, glassLight;",
+        )
+        .replace(
+          "#include <map_fragment>",
+          /* glsl */ `
+  vec4 fac = texture2D(map, vMapUv);
+  float glassMask = 1.0 - fac.r;
+  // Glass brightens toward the top of each pane, like a sky reflection.
+  vec3 glass = mix(glassDark, glassLight, smoothstep(0.2, 0.8, fract(vMapUv.y)));
+  diffuseColor.rgb = mix(diffuseColor.rgb * fac.g, glass, glassMask);`,
+        );
+    };
+    const result = new THREE.Mesh(g, material);
     result.castShadow = result.receiveShadow = true;
     return result;
   }
@@ -372,7 +516,7 @@ export class DioramaScene {
       list.length,
     );
     const crowns = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 0),
+      new THREE.IcosahedronGeometry(1, 2),
       mat,
       Math.max(1, leafy.length),
     );
@@ -561,7 +705,9 @@ export class DioramaScene {
         }
       });
     }
+    this.toy = undefined;
     this.buildingsMesh =
+      this.rooftopGroup =
       this.treesGroup =
       this.tube =
       this.curve =

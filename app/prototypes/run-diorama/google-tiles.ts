@@ -7,6 +7,7 @@ import {
 } from "3d-tiles-renderer/plugins";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { ClayPainter, type ClayFrame } from "./clay-material";
+import { capture, type Capture } from "./google-samples";
 
 const DRACO = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
 
@@ -26,7 +27,16 @@ type Options = {
   onCredits: (text: string) => void;
   /** The root tileset failed: usually a missing, wrong or restricted key. */
   onFail: () => void;
+  /**
+   * Probe mode: the scan is never drawn. It loads for a top-down view of the
+   * square and is captured as measurements, which build the toy city.
+   */
+  onCapture?: (c: Capture) => void;
 };
+
+/** Hidden scans live on this layer, so only the capture cameras see them. */
+const PROBE_LAYER = 1;
+const MAX_CAPTURES = 4;
 
 /**
  * Google Photorealistic 3D Tiles repainted as clay, positioned in the diorama's local frame
@@ -43,6 +53,9 @@ export class GoogleCity {
   private loadedAny = false;
   private failTimer?: ReturnType<typeof setTimeout>;
   private painter: ClayPainter;
+  private probeCam?: THREE.OrthographicCamera;
+  private captures = 0;
+  private captureTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private camera: THREE.Camera,
@@ -58,6 +71,8 @@ export class GoogleCity {
     ];
     renderer.localClippingEnabled = true;
     this.painter = new ClayPainter(opts.clay);
+    const probe = !!opts.onCapture;
+    this.raycaster.layers.set(probe ? PROBE_LAYER : 0);
     let failed = false;
     const fail = () => {
       if (failed || this.loadedAny) return;
@@ -84,13 +99,47 @@ export class GoogleCity {
     // photos is wasted download. The library measures orthographic pixels in
     // scene units but tile error in meters, hence the scale.
     tiles.errorTarget = 16 / opts.clay.scale;
-    tiles.setCamera(camera);
-    tiles.setResolutionFromRenderer(camera, renderer);
+    if (probe) {
+      // Detail is driven by the top-down capture view, not the screen.
+      const { scale: s, rootY, size } = opts.clay;
+      const cam = new THREE.OrthographicCamera(
+        (-size / 2) * s,
+        (size / 2) * s,
+        (size / 2) * s,
+        (-size / 2) * s,
+        0,
+        4000 * s,
+      );
+      cam.position.set(0, rootY + 2000 * s, 0);
+      cam.up.set(0, 0, -1);
+      cam.lookAt(0, rootY, 0);
+      cam.updateMatrixWorld();
+      this.probeCam = cam;
+      this.camera = cam;
+      tiles.errorTarget = 2.5 / s;
+      tiles.setCamera(cam);
+      tiles.setResolution(cam, 1024, 1024);
+    } else {
+      tiles.setCamera(camera);
+      tiles.setResolutionFromRenderer(camera, renderer);
+    }
     tiles.addEventListener(
       "load-model",
       ({ scene }: { scene: THREE.Object3D }) => {
         this.loadedAny = true;
-        this.painter.paint(scene, this.planes);
+        if (!probe) {
+          this.painter.paint(scene, this.planes);
+          return;
+        }
+        scene.traverse((o) => {
+          o.layers.set(PROBE_LAYER);
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          for (const m of Array.isArray(mesh.material)
+            ? mesh.material
+            : [mesh.material])
+            m.clippingPlanes = this.planes;
+        });
       },
     );
     tiles.addEventListener("needs-render", opts.onChange);
@@ -106,6 +155,7 @@ export class GoogleCity {
         .join(" ");
       opts.onCredits(credits);
       opts.onChange();
+      if (probe) this.scheduleCapture();
     });
     // The tiles' frame has x west and z north; ours has x east and z south.
     this.group.rotation.y = Math.PI;
@@ -120,7 +170,27 @@ export class GoogleCity {
   }
 
   resize() {
-    this.tiles.setResolutionFromRenderer(this.camera, this.renderer);
+    if (!this.probeCam)
+      this.tiles.setResolutionFromRenderer(this.camera, this.renderer);
+  }
+
+  private scheduleCapture() {
+    if (this.captures >= MAX_CAPTURES) return;
+    clearTimeout(this.captureTimer);
+    this.captureTimer = setTimeout(() => {
+      let scene: THREE.Object3D = this.group;
+      while (scene.parent) scene = scene.parent;
+      if (!(scene as THREE.Scene).isScene) return;
+      this.captures++;
+      const { scale, rootY, size } = this.opts.clay;
+      const result = capture(this.renderer, scene as THREE.Scene, {
+        scale,
+        rootY,
+        size,
+        planes: this.planes,
+      });
+      this.opts.onCapture?.(result);
+    }, 400);
   }
 
   /**
@@ -152,6 +222,7 @@ export class GoogleCity {
 
   dispose() {
     clearTimeout(this.failTimer);
+    clearTimeout(this.captureTimer);
     this.tiles.dispose();
     this.draco.dispose();
     this.painter.dispose();

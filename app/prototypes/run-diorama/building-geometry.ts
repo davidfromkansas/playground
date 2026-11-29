@@ -79,7 +79,7 @@ export class BuildingMesh {
         const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
         const n: Vec = [q[1] - p[1], 0, -(q[0] - p[0])];
         const uv = (u: number, y: number): [number, number] =>
-          b.windows ? [u / BAY, (y - ground) / FLOOR] : PLAIN;
+          b.windows ? [u / (b.bay ?? BAY), (y - ground) / FLOOR] : PLAIN;
         const p0: Vec = [p[0], base, p[1]],
           q0: Vec = [q[0], base, q[1]];
         const p1: Vec = [p[0], top, p[1]],
@@ -95,6 +95,31 @@ export class BuildingMesh {
           uv(run, top),
         ]);
         run += len;
+      }
+    }
+
+    // Bands sit just proud of the wall, like a shopfront fascia or cornice.
+    for (const band of b.bands ?? []) {
+      const lo = ground + band.from,
+        hi = ground + Math.min(band.to, b.wallTop);
+      if (hi <= lo) continue;
+      const col = new Color(band.color);
+      const out = 0.25;
+      for (let i = 0; i < outer.length; i++) {
+        const p = outer[i],
+          q = outer[(i + 1) % outer.length];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (len < 0.5) continue;
+        const nx = (q[1] - p[1]) / len,
+          nz = -(q[0] - p[0]) / len;
+        const P = (pt: Point, y: number): Vec => [
+          pt[0] + nx * out,
+          y,
+          pt[1] + nz * out,
+        ];
+        const n: Vec = [nx, 0, nz];
+        this.tri(P(p, lo), P(q, lo), P(q, hi), n, col, [PLAIN, PLAIN, PLAIN]);
+        this.tri(P(p, lo), P(q, hi), P(p, hi), n, col, [PLAIN, PLAIN, PLAIN]);
       }
     }
 
@@ -216,7 +241,9 @@ export class BuildingMesh {
       b.roofShape === "onion" ||
       b.roofShape === "pyramidal";
     const windowsUv = (p: Vec): [number, number] =>
-      b.windows ? [(p[0] + p[2]) / BAY, (p[1] - ground) / FLOOR] : PLAIN;
+      b.windows
+        ? [(p[0] + p[2]) / (b.bay ?? BAY), (p[1] - ground) / FLOOR]
+        : PLAIN;
     let prev = local.map((p) => world(p, 0));
     let prevLocal = local;
     for (const st of stages) {

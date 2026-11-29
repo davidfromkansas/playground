@@ -82,6 +82,10 @@ export type Building = {
   windows: boolean;
   /** An outline that has separate parts; hidden when its parts are drawn. */
   part: boolean;
+  /** Window spacing along the wall in meters (default BAY). */
+  bay?: number;
+  /** Coloured stripes wrapped around the walls, such as a shopfront or cornice. */
+  bands?: { from: number; to: number; color: string }[];
 };
 
 export type MapFeatures = {

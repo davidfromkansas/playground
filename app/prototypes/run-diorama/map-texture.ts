@@ -88,7 +88,7 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     m.lineWidth = Math.max(1, r.width * k * mk);
     m.stroke();
   }
-  for (const r of roads) stroke(r, palette.curb, 2.5);
+  for (const r of roads) stroke(r, palette.curb, 5);
   for (const r of roads) {
     stroke(r, palette.road, 0);
     linePath(m, r.line, mk);
@@ -96,8 +96,8 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     m.stroke();
   }
   // Centre lines on the wider roads.
-  ctx.setLineDash([6 * k, 6 * k]);
-  for (const r of roads.filter((r) => r.width >= 10))
+  ctx.setLineDash([5 * k, 5 * k]);
+  for (const r of roads.filter((r) => r.width >= 7))
     stroke(r, palette.roadLine, -r.width + 0.5);
   ctx.setLineDash([]);
   for (const r of features.roads.filter((r) => r.kind === "rail")) {
