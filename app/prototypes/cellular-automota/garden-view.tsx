@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { useTheme } from "next-themes";
 import { GardenScene } from "./garden-scene";
 import type { Settings, Stats } from "./types";
 
@@ -15,7 +14,6 @@ export function GardenView({ settings, running, onStats, onReady }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<GardenScene | null>(null);
   const stats = useRef(onStats);
-  const { resolvedTheme } = useTheme();
   stats.current = onStats;
 
   useEffect(() => {
@@ -46,10 +44,6 @@ export function GardenView({ settings, running, onStats, onReady }: Props) {
 
   useEffect(() => scene.current?.setSettings(settings), [settings]);
   useEffect(() => scene.current?.setRunning(running), [running]);
-  useEffect(
-    () => scene.current?.setTheme(resolvedTheme !== "light"),
-    [resolvedTheme],
-  );
 
   // Tap or drag to plant; starting on a plant removes plants instead.
   const mode = useRef<boolean | null>(null);

@@ -40,7 +40,10 @@ export default function CellularAutomota() {
   return (
     <main
       data-thumbnail
-      className="fixed inset-0 z-40 overflow-hidden bg-background"
+      // Light mode only: the light theme colours apply here even when the
+      // rest of the site is dark.
+      className="light fixed inset-0 z-40 overflow-hidden bg-background text-foreground"
+      style={{ colorScheme: "light" }}
     >
       <GardenView
         settings={settings}

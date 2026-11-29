@@ -73,25 +73,14 @@ export const scene = {
   /** Swaying 3D grass blades on squares without flowers. */
   blade: [0x7cc447, 0x8fd055, 0x6ab83d, 0xa2d860, 0x5ea935],
   wilt: 0x8a6a3c,
-  grid: {
-    dark: { color: 0x5ff6ff, strength: 0.425 },
-    light: { color: 0xd8fff6, strength: 0.25 },
-  },
+  /** The garden is always shown in daylight (light mode only). */
+  grid: { color: 0xd8fff6, strength: 0.25 },
   light: {
-    light: {
-      sky: 0xdfefff,
-      ground: 0x9a7444,
-      sun: 0xfff2d6,
-      sunI: 2.4,
-      hemiI: 1.25,
-    },
-    dark: {
-      sky: 0x8fa6d8,
-      ground: 0x2e2216,
-      sun: 0xc9d6ff,
-      sunI: 1.5,
-      hemiI: 0.75,
-    },
+    sky: 0xdfefff,
+    ground: 0x9a7444,
+    sun: 0xfff2d6,
+    sunI: 2.4,
+    hemiI: 1.25,
   },
 } as const;
 /** Flower model colours (sRGB hex), used by species.ts. */

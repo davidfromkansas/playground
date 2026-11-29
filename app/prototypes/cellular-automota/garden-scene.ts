@@ -44,7 +44,6 @@ export class GardenScene {
   private bladeMatrices = new Float32Array(0);
   private bladesOff = new Uint8Array(1);
   private grid?: ReturnType<typeof gridLines>;
-  private dark = true;
   private pulseAt = -1e9;
   private flowers = buildFlowers();
   private flowerMat = flowerMaterials(palette.wilt);
@@ -83,16 +82,14 @@ export class GardenScene {
     this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.02;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.setTheme(true);
+    this.light();
     this.loop = this.loop.bind(this);
     this.frame = requestAnimationFrame(this.loop);
   }
 
-  setTheme(dark: boolean) {
-    this.dirty = true;
-    this.dark = dark;
-    this.tintGrid();
-    const l = dark ? palette.light.dark : palette.light.light;
+  /** Daylight only: the garden has no dark mode. */
+  private light() {
+    const l = palette.light;
     this.hemi.color.setHex(l.sky);
     this.hemi.groundColor.setHex(l.ground);
     this.hemi.intensity = l.hemiI;
@@ -103,7 +100,7 @@ export class GardenScene {
 
   private tintGrid() {
     if (!this.grid) return;
-    const g = this.dark ? palette.grid.dark : palette.grid.light;
+    const g = palette.grid;
     this.grid.uniforms.uColor.value.setHex(g.color);
     this.grid.uniforms.uStrength.value = g.strength;
     this.dirty = true;
