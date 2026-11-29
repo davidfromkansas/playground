@@ -1,0 +1,96 @@
+import type { Run, Settings } from "./types";
+
+export const storageKey = "playground:run-diorama:v1";
+
+/**
+ * Runs shown in the picker, newest first. Baked from Strava's
+ * summary polylines so the page needs no Strava sign-in at runtime.
+ */
+export const runs: Run[] = [
+  {
+    id: "sample",
+    name: "Sample loop (Central Park Reservoir)",
+    date: "2026-11-29",
+    distanceKm: 2.5,
+    polyline:
+      "uq|wFhdlbMk@]i@[k@Yk@Wk@Um@Sk@Ok@Ok@Kk@Ik@Gk@Ei@Ci@?g@@g@Be@De@Hc@Ja@Ja@N]R]R[TYXWXU\\S\\Q^O`@Mb@Kd@Gd@Gh@Cf@Ah@?j@@j@Dl@Dj@Hl@Jn@Ll@Nl@Pn@Rl@Vl@Vl@Xl@Zj@\\j@^h@`@h@`@h@b@d@d@d@d@d@f@`@h@`@f@^j@\\h@Zj@Xj@Vj@Tl@Rj@Nj@Nj@Jj@Hj@Fj@Dh@Bh@?f@Af@Cd@Ed@Ib@K`@K`@O\\S\\SZUXYVYT]R]P_@Na@Lc@Je@Fe@Fi@Bg@@i@?k@Ak@Em@Ek@Im@Ko@Mm@Om@Qo@Sm@Wm@Wm@Ym@[k@]k@_@i@a@i@a@i@c@e@e@e@e@e@g@a@i@a@g@_@",
+  },
+];
+
+export const defaults: Settings = {
+  run: runs[0].id,
+  padding: 30,
+  relief: 2,
+  buildings: true,
+  trees: true,
+  spin: false,
+  animate: true,
+};
+
+export const ranges = [
+  {
+    key: "padding",
+    label: "Surroundings",
+    unit: "%",
+    min: 10,
+    max: 80,
+    step: 5,
+  },
+  { key: "relief", label: "Hill height", unit: "×", min: 1, max: 6, step: 0.5 },
+] as const;
+
+export const toggles = [
+  { key: "buildings", label: "Buildings" },
+  { key: "trees", label: "Trees" },
+  { key: "animate", label: "Draw the run" },
+  { key: "spin", label: "Turntable" },
+] as const;
+
+export function isSettings(v: unknown): v is Settings {
+  if (!v || typeof v !== "object") return false;
+  const s = v as Settings;
+  return (
+    typeof s.run === "string" &&
+    ranges.every(
+      (r) =>
+        typeof s[r.key] === "number" && s[r.key] >= r.min && s[r.key] <= r.max,
+    ) &&
+    toggles.every((t) => typeof s[t.key] === "boolean")
+  );
+}
+
+/**
+ * Model colours. WebGL and the map texture need literal colours, so they live
+ * here rather than in theme tokens; the diorama looks the same in both themes.
+ */
+export const palette = {
+  land: "#a9c98a",
+  grass: "#9cc77c",
+  park: "#8fc272",
+  forest: "#5f9a57",
+  farm: "#d6cf8f",
+  sand: "#e8d9a8",
+  pitch: "#7dbb6a",
+  pitchLine: "#e9f3df",
+  residential: "#c4cfa6",
+  industrial: "#c9c2b4",
+  paving: "#bdb8ae",
+  water: "#6fb4d6",
+  road: "#f1ede4",
+  curb: "#8f8a80",
+  roadLine: "#e3b448",
+  path: "#e6d3a6",
+  rail: "#8c7f74",
+  railTie: "#5b5049",
+  footprint: "#9c978c",
+  soil: ["#6b8f4a", "#8a6a48", "#755a3e", "#5f4a35"],
+  base: "#3f3328",
+  wall: ["#efe7da", "#e6d8c5", "#d9cdbd", "#f3eee6", "#d8c3a8", "#c9b8a3"],
+  roof: ["#b7695a", "#8f8d89", "#a8a29a", "#c98f6a", "#7d7a76"],
+  canopy: ["#4f8f45", "#5f9e4d", "#3f7d3f", "#6aa652"],
+  trunk: "#6b4f37",
+  route: "#fc5200",
+  runner: "#ffffff",
+  start: "#2fb36b",
+  finish: "#1f1f1f",
+};

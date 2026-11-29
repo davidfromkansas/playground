@@ -79,3 +79,4 @@ Wrap every localStorage read and write in try/catch. Load saved state on mount, 
 - GitHub Pages serves static files. Deploy this repository’s root to Vercel for middleware, private assets, and API routes.
 - Use the repository owner’s GitHub noreply address for agent commits when email privacy protection rejects a push.
 - Continuously rendering WebGL scenes can starve the software-rendered capture browser so element screenshots time out waiting for stability. Skip rendering unchanged frames under prefers-reduced-motion, which the thumbnail script sets.
+- Subjects that fetch data before drawing should set `aria-busy="true"` on their `data-thumbnail` element until drawn; the thumbnail script waits for it to clear (up to 90s) so captures don't show a loading state.

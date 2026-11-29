@@ -1,0 +1,556 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { heightAt } from "./elevation";
+import { blocked, paintMap } from "./map-texture";
+import { hash, pointInRing } from "./geo";
+import { palette } from "./data";
+import type { Point, SceneData } from "./types";
+
+/** The model is built in meters, then scaled so the square is this many units wide. */
+const WORLD = 100;
+/** Buildings and trees are slightly oversized so they read at diorama scale. */
+const PROP_SCALE = 1.4;
+const MAX_TREES = 7000;
+const MAX_BUILDINGS = 9000;
+const DRAW_MS = 7000;
+const HOLD_MS = 2500;
+
+export type Options = {
+  buildings: boolean;
+  trees: boolean;
+  spin: boolean;
+  animate: boolean;
+};
+
+const pick = <T>(list: readonly T[], t: number) =>
+  list[Math.floor(t * list.length) % list.length];
+
+export class DioramaScene {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.OrthographicCamera();
+  private controls: OrbitControls;
+  private root = new THREE.Group();
+  private sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  private buildingsMesh?: THREE.Object3D;
+  private treesGroup?: THREE.Group;
+  private tube?: THREE.Mesh<THREE.TubeGeometry>;
+  private curve?: THREE.Curve<THREE.Vector3>;
+  private runner?: THREE.Mesh;
+  private opts: Options = {
+    buildings: true,
+    trees: true,
+    spin: false,
+    animate: true,
+  };
+  private reduced = false;
+  private dirty = true;
+  private frame = 0;
+  private start = performance.now();
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+    });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x5d6b4a, 1.5);
+    this.sun.position.set(-70, 120, 45);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -95;
+    sc.right = sc.top = 95;
+    sc.near = 1;
+    sc.far = 400;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(hemi, this.sun, this.root);
+
+    // Isometric view: equal angles to all three axes.
+    this.camera.position.set(200, 163, 200);
+    this.camera.near = -1000;
+    this.camera.far = 1000;
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enablePan = false;
+    this.controls.enableDamping = !this.reduced;
+    this.controls.minPolarAngle = 0.35;
+    this.controls.maxPolarAngle = 1.3;
+    this.controls.minZoom = 0.7;
+    this.controls.maxZoom = 6;
+    this.controls.autoRotateSpeed = 0.8;
+    this.controls.addEventListener("change", () => (this.dirty = true));
+    this.frame = requestAnimationFrame(this.loop);
+  }
+
+  resize(width: number, height: number) {
+    if (!width || !height) return;
+    this.renderer.setSize(width, height, false);
+    const aspect = width / height;
+    const halfH = Math.max(50, 74 / aspect);
+    Object.assign(this.camera, {
+      left: -halfH * aspect,
+      right: halfH * aspect,
+      top: halfH,
+      bottom: -halfH,
+    });
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  setOptions(o: Options) {
+    this.opts = o;
+    this.controls.autoRotate = o.spin && !this.reduced;
+    if (this.buildingsMesh) this.buildingsMesh.visible = o.buildings;
+    if (this.treesGroup) this.treesGroup.visible = o.trees;
+    this.start = performance.now();
+    this.dirty = true;
+  }
+
+  /** Rebuilds the whole model for a run's cutout. */
+  build(data: SceneData, relief: number) {
+    this.clear();
+    const { frame: f, terrain: t, features } = data;
+    const half = f.size / 2;
+    const y = (x: number, z: number) => (heightAt(t, f, x, z) - t.min) * relief;
+    const thickness = f.size * 0.07;
+    this.root.scale.setScalar(WORLD / f.size);
+    this.root.position.y = -((t.max - t.min) * relief * WORLD) / f.size / 2;
+
+    // Top surface: a height field draped with the painted map.
+    const { canvas, mask } = paintMap(f, features);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const n = t.n;
+    const top = new THREE.PlaneGeometry(f.size, f.size, n - 1, n - 1);
+    top.rotateX(-Math.PI / 2);
+    const pos = top.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < pos.count; k++)
+      pos.setY(k, (t.heights[k] - t.min) * relief);
+    top.computeVertexNormals();
+    const surface = new THREE.Mesh(
+      top,
+      new THREE.MeshStandardMaterial({ map, roughness: 0.95 }),
+    );
+    surface.receiveShadow = true;
+    this.root.add(surface);
+
+    // Cut sides: soil strata that follow the surface down to a flat base.
+    this.root.add(this.sides(t.heights, n, half, relief, t.min, thickness));
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(f.size * 3, f.size * 3).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ opacity: 0.22 }),
+    );
+    shadow.position.y = -thickness - 0.5;
+    shadow.receiveShadow = true;
+    this.root.add(shadow);
+
+    if (features) {
+      this.buildingsMesh = this.buildings(features.buildings, y);
+      if (this.buildingsMesh) this.root.add(this.buildingsMesh);
+      const data = mask.getImageData(
+        0,
+        0,
+        mask.canvas.width,
+        mask.canvas.height,
+      ).data;
+      this.treesGroup = this.trees(data, mask, features, f, y);
+      this.root.add(this.treesGroup);
+    }
+    this.routeMeshes(data.route, f.size, y);
+    this.setOptions(this.opts);
+  }
+
+  private sides(
+    h: Float32Array,
+    n: number,
+    half: number,
+    relief: number,
+    min: number,
+    thickness: number,
+  ) {
+    const bands = [
+      [0, 0.06, 0],
+      [0.06, 0.4, 1],
+      [0.4, 0.75, 2],
+      [0.75, 1, 3],
+    ] as const;
+    const colors = palette.soil.map((c) => new THREE.Color(c));
+    const p: number[] = [],
+      c: number[] = [],
+      idx: number[] = [];
+    const edges: ((i: number) => [number, number, number])[] = [
+      (i) => [i, 0, 0],
+      (i) => [n - 1, i, 1],
+      (i) => [n - 1 - i, n - 1, 2],
+      (i) => [0, n - 1 - i, 3],
+    ];
+    for (const edge of edges) {
+      for (const [a, b, band] of bands) {
+        const first = p.length / 3;
+        for (let s = 0; s < n; s++) {
+          const [i, j] = edge(s);
+          const x = -half + (2 * half * i) / (n - 1),
+            z = -half + (2 * half * j) / (n - 1);
+          const topY = (h[j * n + i] - min) * relief;
+          const span = topY + thickness;
+          for (const frac of [a, b]) {
+            p.push(x, topY - span * frac, z);
+            const col = colors[band];
+            c.push(col.r, col.g, col.b);
+          }
+        }
+        for (let s = 0; s < n - 1; s++) {
+          const v = first + s * 2;
+          idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(c, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(
+      g,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 1,
+        side: THREE.DoubleSide,
+      }),
+    );
+    mesh.receiveShadow = true;
+    const base = new THREE.Mesh(
+      new THREE.PlaneGeometry(half * 2, half * 2).rotateX(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: palette.base }),
+    );
+    base.position.y = -thickness;
+    const group = new THREE.Group();
+    group.add(mesh, base);
+    return group;
+  }
+
+  private buildings(
+    list: { ring: Point[]; height: number }[],
+    y: (x: number, z: number) => number,
+  ) {
+    const geoms: THREE.BufferGeometry[] = [];
+    const roof = new THREE.Color(),
+      wall = new THREE.Color();
+    for (const b of list.slice(0, MAX_BUILDINGS)) {
+      let lo = Infinity,
+        hi = -Infinity;
+      for (const [x, z] of b.ring) {
+        const g = y(x, z);
+        lo = Math.min(lo, g);
+        hi = Math.max(hi, g);
+      }
+      const shape = new THREE.Shape(
+        b.ring.map(([x, z]) => new THREE.Vector2(x, -z)),
+      );
+      const depth = hi - lo + 1 + b.height * PROP_SCALE;
+      const g = new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: false,
+      });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, lo - 1, 0);
+      const seed = hash(b.ring[0][0], b.ring[0][1]);
+      roof.set(pick(palette.roof, seed));
+      wall.set(pick(palette.wall, hash(seed * 13, 7)));
+      const normals = g.attributes.normal;
+      const col = new Float32Array(normals.count * 3);
+      for (let k = 0; k < normals.count; k++) {
+        const cc = normals.getY(k) > 0.5 ? roof : wall;
+        col.set([cc.r, cc.g, cc.b], k * 3);
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      geoms.push(g);
+    }
+    if (!geoms.length) return undefined;
+    const merged = mergeGeometries(geoms);
+    geoms.forEach((g) => g.dispose());
+    const mesh = new THREE.Mesh(
+      merged,
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.85,
+        flatShading: true,
+      }),
+    );
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  private trees(
+    data: Uint8ClampedArray,
+    mask: CanvasRenderingContext2D,
+    features: NonNullable<SceneData["features"]>,
+    f: SceneData["frame"],
+    y: (x: number, z: number) => number,
+  ) {
+    const half = f.size / 2;
+    const spots: { p: Point; conifer: boolean }[] = [];
+    for (const p of features.trees)
+      if (Math.abs(p[0]) < half && Math.abs(p[1]) < half)
+        spots.push({ p, conifer: false });
+    // Larger cutouts get bigger, sparser trees so they still read as trees.
+    const grow = Math.max(1, f.size / 1200);
+    const spacing = {
+      forest: 11,
+      park: 26,
+      grass: 60,
+      residential: 38,
+    } as Record<string, number>;
+    for (const a of features.areas) {
+      const step = spacing[a.kind] * grow;
+      if (!step) continue;
+      let x0 = Infinity,
+        x1 = -Infinity,
+        z0 = Infinity,
+        z1 = -Infinity;
+      for (const [x, z] of a.ring) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        z0 = Math.min(z0, z);
+        z1 = Math.max(z1, z);
+      }
+      for (let x = Math.ceil(x0 / step) * step; x < x1; x += step)
+        for (let z = Math.ceil(z0 / step) * step; z < z1; z += step) {
+          const r = hash(x, z);
+          if (a.kind !== "forest" && r < 0.35) continue;
+          const p: Point = [
+            x + (hash(z, x) - 0.5) * step,
+            z + (r - 0.5) * step,
+          ];
+          if (!pointInRing(p, a.ring) || blocked(mask, data, f, p)) continue;
+          spots.push({
+            p,
+            conifer: a.kind === "forest" && hash(p[0], 3) < 0.45,
+          });
+          if (spots.length >= MAX_TREES) break;
+        }
+    }
+    const group = new THREE.Group();
+    const list = spots.slice(0, MAX_TREES);
+    const leafy = list.filter((s) => !s.conifer),
+      pines = list.filter((s) => s.conifer);
+    const mat = new THREE.MeshStandardMaterial({
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const trunks = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.3, 0.45, 1, 5).translate(0, 0.5, 0),
+      new THREE.MeshStandardMaterial({ color: palette.trunk, roughness: 1 }),
+      list.length,
+    );
+    const crowns = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(1, 0),
+      mat,
+      Math.max(1, leafy.length),
+    );
+    const cones = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0),
+      mat,
+      Math.max(1, pines.length),
+    );
+    const m = new THREE.Matrix4(),
+      q = new THREE.Quaternion(),
+      s = new THREE.Vector3(),
+      v = new THREE.Vector3(),
+      color = new THREE.Color();
+    let ti = 0;
+    const place = (
+      items: typeof list,
+      mesh: THREE.InstancedMesh,
+      conifer: boolean,
+    ) => {
+      items.forEach(({ p: [x, z] }, i) => {
+        const r = hash(x * 3, z * 5);
+        const ground = y(x, z);
+        const height = (7 + r * 7) * PROP_SCALE * grow;
+        const trunkH = height * (conifer ? 0.18 : 0.38);
+        q.setFromAxisAngle(v.set(0, 1, 0), r * 6.28);
+        m.compose(v.set(x, ground, z), q, s.set(grow, trunkH, grow));
+        trunks.setMatrixAt(ti++, m);
+        const crown = (conifer ? 2.4 + r * 1.2 : 3 + r * 1.8) * grow;
+        if (conifer)
+          m.compose(
+            v.set(x, ground + trunkH, z),
+            q,
+            s.set(crown, height - trunkH, crown),
+          );
+        else
+          m.compose(
+            v.set(x, ground + trunkH + crown * 0.7, z),
+            q,
+            s.set(crown, crown * 1.1, crown),
+          );
+        mesh.setMatrixAt(i, m);
+        mesh.setColorAt(i, color.set(pick(palette.canopy, hash(z, r))));
+      });
+      mesh.count = items.length;
+    };
+    place(leafy, crowns, false);
+    place(pines, cones, true);
+    trunks.count = ti;
+    for (const mesh of [trunks, crowns, cones]) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    return group;
+  }
+
+  private routeMeshes(
+    route: Point[],
+    size: number,
+    y: (x: number, z: number) => number,
+  ) {
+    if (route.length < 2) return;
+    const radius = size * 0.0036;
+    // Resample evenly so the tube bends smoothly and draws at a steady pace.
+    const step = size / 700;
+    const pts: THREE.Vector3[] = [];
+    let walked = 0,
+      next = 0;
+    for (let i = 1; i < route.length; i++) {
+      const [ax, az] = route[i - 1],
+        [bx, bz] = route[i];
+      const len = Math.hypot(bx - ax, bz - az);
+      while (len > 0 && next <= walked + len) {
+        const k = (next - walked) / len;
+        const x = ax + (bx - ax) * k,
+          z = az + (bz - az) * k;
+        pts.push(new THREE.Vector3(x, y(x, z) + radius * 1.4, z));
+        next += step;
+      }
+      walked += len;
+    }
+    const [lx, lz] = route[route.length - 1];
+    const end = new THREE.Vector3(lx, y(lx, lz) + radius * 1.4, lz);
+    // A zero-length final step would break the curve's arc-length table.
+    if (!pts.length || pts[pts.length - 1].distanceTo(end) > step * 0.3)
+      pts.push(end);
+    if (pts.length < 2) return;
+    this.curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        this.curve,
+        Math.min(6000, pts.length * 2),
+        radius,
+        8,
+        false,
+      ),
+      new THREE.MeshStandardMaterial({
+        color: palette.route,
+        emissive: palette.route,
+        emissiveIntensity: 0.35,
+        roughness: 0.5,
+      }),
+    );
+    tube.castShadow = true;
+    this.tube = tube;
+    this.runner = new THREE.Mesh(
+      new THREE.SphereGeometry(radius * 2.4, 20, 14),
+      new THREE.MeshStandardMaterial({
+        color: palette.runner,
+        emissive: palette.route,
+        emissiveIntensity: 0.25,
+      }),
+    );
+    this.runner.castShadow = true;
+    const pin = (p: THREE.Vector3, color: string) => {
+      const g = new THREE.Group();
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.35, radius * 0.35, radius * 9, 6),
+        new THREE.MeshStandardMaterial({ color: palette.finish }),
+      );
+      pole.position.y = radius * 4.5;
+      const flag = new THREE.Mesh(
+        new THREE.BoxGeometry(radius * 4, radius * 2.6, radius * 0.4),
+        new THREE.MeshStandardMaterial({ color }),
+      );
+      flag.position.set(radius * 2, radius * 7.6, 0);
+      g.add(pole, flag);
+      g.position.copy(p);
+      g.traverse((o) => (o.castShadow = true));
+      return g;
+    };
+    const first = pts[0],
+      last = pts[pts.length - 1];
+    this.root.add(tube, this.runner, pin(first, palette.start));
+    if (first.distanceTo(last) > size * 0.03)
+      this.root.add(pin(last, palette.finish));
+  }
+
+  private loop = (now: number) => {
+    this.frame = requestAnimationFrame(this.loop);
+    this.controls.update();
+    const animating = this.opts.animate && !this.reduced && !!this.tube;
+    if (this.tube && this.curve && this.runner) {
+      const total = this.tube.geometry.index!.count;
+      let t = 1;
+      // rAF timestamps can trail performance.now(), so clamp below zero too.
+      if (animating)
+        t = (Math.max(0, now - this.start) % (DRAW_MS + HOLD_MS)) / DRAW_MS;
+      const eased = Math.min(1, Math.max(0, t));
+      const per = this.tube.geometry.parameters.radialSegments * 6;
+      this.tube.geometry.setDrawRange(
+        0,
+        Math.ceil((total / per) * eased) * per,
+      );
+      this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
+      this.runner.visible = animating;
+    }
+    if (
+      !animating &&
+      !this.controls.autoRotate &&
+      !this.dirty &&
+      !this.controls.enableDamping
+    )
+      return;
+    this.dirty = false;
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private clear() {
+    for (const child of [...this.root.children]) {
+      this.root.remove(child);
+      child.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mats = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        for (const mat of mats) {
+          (mat as THREE.MeshStandardMaterial).map?.dispose();
+          mat.dispose();
+        }
+      });
+    }
+    this.buildingsMesh =
+      this.treesGroup =
+      this.tube =
+      this.curve =
+      this.runner =
+        undefined;
+    this.dirty = true;
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.clear();
+    this.controls.dispose();
+    this.renderer.dispose();
+  }
+}

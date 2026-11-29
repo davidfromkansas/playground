@@ -90,6 +90,11 @@ try {
           throw Error("Prototype failed to load: " + p.slug);
         await page.locator("html." + theme).waitFor();
         await page.evaluate(() => document.fonts.ready);
+        // Subjects that load data mark themselves aria-busy until they are drawn.
+        await page
+          .locator("[data-thumbnail][aria-busy='true']")
+          .waitFor({ state: "detached", timeout: 90000 })
+          .catch(() => {});
         const subject = page.locator("[data-thumbnail]");
         const target = (await subject.count())
           ? subject.first()

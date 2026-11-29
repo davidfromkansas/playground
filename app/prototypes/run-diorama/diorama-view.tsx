@@ -1,0 +1,133 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { DioramaScene } from "./diorama-scene";
+import { forget, sceneFor } from "./scene-data";
+import type { Run, Settings } from "./types";
+
+type Status =
+  | { state: "loading" }
+  | { state: "ready"; warnings: string[] }
+  | { state: "error"; message: string };
+
+export function DioramaView({
+  run,
+  settings,
+}: {
+  run: Run;
+  settings: Settings;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<DioramaScene | null>(null);
+  const [webgl, setWebgl] = useState(true);
+  const [status, setStatus] = useState<Status>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const { padding, relief, buildings, trees, spin, animate } = settings;
+
+  useEffect(() => {
+    const el = canvas.current!;
+    let s: DioramaScene;
+    try {
+      s = new DioramaScene(el);
+    } catch {
+      setWebgl(false);
+      return;
+    }
+    scene.current = s;
+    const fit = () => s.resize(el.clientWidth, el.clientHeight);
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    fit();
+    return () => {
+      observer.disconnect();
+      s.dispose();
+      scene.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    setStatus({ state: "loading" });
+    // Wait briefly so dragging the size slider doesn't fire a request per step.
+    const timer = setTimeout(() => {
+      sceneFor(run, padding)
+        .then((data) => {
+          if (!live) return;
+          scene.current?.build(data, relief);
+          setStatus({ state: "ready", warnings: data.warnings });
+        })
+        .catch(
+          (e: Error) =>
+            live && setStatus({ state: "error", message: e.message }),
+        );
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [run, padding, relief, attempt]);
+
+  useEffect(
+    () => scene.current?.setOptions({ buildings, trees, spin, animate }),
+    [buildings, trees, spin, animate, status],
+  );
+
+  function retry() {
+    forget(run, padding);
+    setAttempt((a) => a + 1);
+  }
+
+  return (
+    <>
+      <figure
+        data-thumbnail
+        aria-busy={status.state === "loading"}
+        className="relative m-0 aspect-square overflow-hidden rounded-xl border border-border bg-muted sm:aspect-[5/4]"
+      >
+        {!webgl && (
+          <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted-foreground">
+            This diorama needs WebGL, which this browser has turned off.
+          </p>
+        )}
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={`3D model of the area around ${run.name}. Drag to turn it, pinch or scroll to zoom.`}
+          className="absolute inset-0 size-full touch-none cursor-grab active:cursor-grabbing"
+        />
+        {status.state === "loading" && (
+          <div className="absolute inset-x-0 top-3 flex justify-center">
+            <span className="flex items-center gap-2 rounded-full bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-sm">
+              <Spinner /> Loading the map
+            </span>
+          </div>
+        )}
+        {status.state === "error" && (
+          <div className="absolute inset-0 grid place-items-center p-6 text-center">
+            <div className="space-y-3">
+              <p className="text-muted-foreground">{status.message}</p>
+              <Button variant="outline" onClick={retry}>
+                <RefreshCw /> Try again
+              </Button>
+            </div>
+          </div>
+        )}
+      </figure>
+      {status.state === "ready" && status.warnings.length > 0 && (
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
+          <span>{status.warnings.join(" ")}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={retry}
+          >
+            <RefreshCw /> <span className="hidden sm:inline">Retry</span>
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
