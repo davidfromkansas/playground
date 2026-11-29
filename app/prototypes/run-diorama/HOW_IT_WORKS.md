@@ -7,7 +7,10 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 ## Architecture
 
 ```text
-data.ts runs (Strava summary polylines, baked in)
+/api/run-diorama/runs  (RUN_DIORAMA_RUNS env var, signed-in only)
+        |   falls back to the sample run in data.ts
+        v
+  Run (Strava reduced polyline)
         |
         v
   decodePolyline -> squareAround(padding) -> Frame (square in local meters)
@@ -36,10 +39,11 @@ data.ts runs (Strava summary polylines, baked in)
 - Drag to orbit, scroll or pinch to zoom. Panning is off so the model stays centred.
 - Desktop shows the control panel beside the diorama; at 720px and below it becomes a bottom sheet. Randomize picks a run and slider values; Reset restores defaults.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
-- There are no server routes. The browser calls two public services:
+- `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
+- The browser also calls two public services:
   - `GET https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` — RGB-encoded elevation, decoded as `r*256 + g + b/256 − 32768` meters.
   - `POST https://overpass-api.de/api/interpreter` (with two mirror fallbacks), form field `data` = Overpass QL for the square's bounding box, `out geom`.
-- Runs come from Strava. Summary polylines were fetched once with the Strava connector and baked into `data.ts`, so no Strava token is needed at runtime. To add runs, append entries to `runs`.
+- Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
 
 ## AI Usage
 
@@ -59,13 +63,16 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - Overpass failure on all mirrors: the terrain and route still render, with a notice and Retry. Failed results are not cached.
 - A run without GPS points shows an error with Try again.
 - No WebGL: a text message replaces the canvas.
+- If the run list can't load, the sample run stays.
 - Malformed or unknown saved settings fall back to defaults; storage failures keep settings in memory.
 
 ## File Structure
 
-- `page.tsx` — state and persistence.
+- `page.tsx` — state, persistence and loading the run list.
+- `load-runs.ts`, `run-schema.ts` — fetch and validate runs from the API route.
+- `app/api/run-diorama/runs/route.ts` — serves runs from the environment variable.
 - `types.ts` — runs, settings, geometry and scene data types.
-- `data.ts` — baked runs, defaults, control schema, model palette.
+- `data.ts` — sample run, defaults, control schema, model palette.
 - `geo.ts` — polyline codec, square framing, projection, ring clipping, hashing.
 - `elevation.ts` — Terrarium tile loading and height sampling.
 - `osm.ts` — Overpass query and parsing into clipped local features.

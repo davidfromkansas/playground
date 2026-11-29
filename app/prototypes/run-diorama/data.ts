@@ -3,10 +3,10 @@ import type { Run, Settings } from "./types";
 export const storageKey = "playground:run-diorama:v1";
 
 /**
- * Runs shown in the picker, newest first. Baked from Strava's
- * summary polylines so the page needs no Strava sign-in at runtime.
+ * Fallback run, shown until the signed-in runs load (or if none are set).
+ * Real Strava runs come from /api/run-diorama/runs, never from the repo.
  */
-export const runs: Run[] = [
+export const sampleRuns: Run[] = [
   {
     id: "sample",
     name: "Sample loop (Central Park Reservoir)",
@@ -18,7 +18,7 @@ export const runs: Run[] = [
 ];
 
 export const defaults: Settings = {
-  run: runs[0].id,
+  run: sampleRuns[0].id,
   padding: 30,
   relief: 2,
   buildings: true,

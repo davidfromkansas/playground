@@ -11,12 +11,17 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { defaults, ranges, runs, toggles } from "./data";
-import type { Settings } from "./types";
+import { defaults, ranges, toggles } from "./data";
+import type { Run, Settings } from "./types";
 
-type Props = { settings: Settings; change: (s: Settings) => void };
+type Props = {
+  settings: Settings;
+  change: (s: Settings) => void;
+  runs: Run[];
+  run: Run;
+};
 
-function randomize(s: Settings): Settings {
+function randomize(s: Settings, runs: Run[]): Settings {
   const next = { ...s, run: runs[Math.floor(Math.random() * runs.length)].id };
   for (const r of ranges) {
     const steps = Math.round((r.max - r.min) / r.step);
@@ -25,14 +30,14 @@ function randomize(s: Settings): Settings {
   return next;
 }
 
-export function DioramaControls({ settings, change }: Props) {
+export function DioramaControls({ settings, change, runs, run }: Props) {
   const fields = (
     <div className="control-fields">
       <label>
         Run
         <NativeSelect
           className="mt-2 h-11 w-full"
-          value={settings.run}
+          value={run.id}
           onChange={(e) => change({ ...settings, run: e.target.value })}
         >
           {runs.map((r) => (
@@ -77,7 +82,7 @@ export function DioramaControls({ settings, change }: Props) {
       <div className="actions mt-4 flex">
         <Button
           aria-label="Randomize"
-          onClick={() => change(randomize(settings))}
+          onClick={() => change(randomize(settings, runs))}
         >
           <Dices />
           <span className="hidden sm:inline">Randomize</span>
