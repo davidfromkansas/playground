@@ -1,6 +1,28 @@
 # playground
 
+A place to turn ideas into working interactive prototypes, fast. Describe an idea, and an AI coding agent builds it, tests it, and puts it online.
+
 **See all prototypes:** [davidfromkansas.com/playground](https://davidfromkansas.com/playground/)
+
+## How it works
+
+Type `/playground` followed by your idea, for example `/playground a 3D aquarium where fish swim in schools`. The agent then:
+
+1. **Sets up** a fresh copy of this repo in `~/playground/<project-name>`.
+2. **Researches** how real apps handle similar screens on Mobbin.
+3. **Builds** the prototype following the house rules in [AGENTS.md](AGENTS.md): consistent design, works on phones, dark and light mode.
+4. **Ships** it as a pull request with a preview link you can open on your phone. Nothing goes live until you merge it.
+
+## What every prototype gets
+
+- **A gallery card** with light and dark screenshots.
+- **Privacy by default.** Prototypes sit behind a password until you choose to share one at a public link.
+- **Analytics and monitoring** from PostHog, with no extra work: visits, clicks, heatmaps, session replays, surveys, feature flags and error tracking, all tagged by prototype.
+- **Docs.** Each prototype has a `HOW_IT_WORKS.md` that explains how it's built.
+
+## Built with
+
+Next.js, shadcn components, UI SDK for custom interactions, Three.js for 3D, PostHog for analytics, and Vercel for hosting.
 
 ## Install the /playground skill
 
