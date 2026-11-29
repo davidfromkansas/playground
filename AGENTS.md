@@ -4,7 +4,7 @@ Run npm commands from this repository’s root. The personal website maintains t
 
 ## Local setup
 
-The owner starts work with the `/playground <idea>` skill. Whatever folder the agent was opened in, work happens in a dedicated local clone per prototype at `~/playground/<slug>`, where `<slug>` is the prototype's kebab-case folder name.
+The owner starts work with the `/playground <idea>` skill. Its source is `skills/playground/SKILL.md`, and the README has the install command. Keep that file current when the skill changes. Whatever folder the agent was opened in, work happens in a dedicated local clone per prototype at `~/playground/<slug>`, where `<slug>` is the prototype's kebab-case folder name.
 
 - If `~/playground/<slug>` does not exist, clone `https://github.com/davidfromkansas/playground.git` into it.
 - If it exists, confirm its `origin` is this repository and its working tree is clean before touching it. Stop and ask if either check fails. Never delete or overwrite the folder.
