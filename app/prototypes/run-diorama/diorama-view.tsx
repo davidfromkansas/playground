@@ -155,7 +155,6 @@ export function DioramaView({
     };
   }, [run]);
 
-
   const done = status.state === "ready" || status.state === "partial";
   const revealed = status.state === "error" || (done && (settled || patience));
   // Don't hold the model back forever if a finishing step stalls.
