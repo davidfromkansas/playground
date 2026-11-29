@@ -1,6 +1,6 @@
 {
   "title": "Cellular Automota",
-  "description": "Conway's Game of Life as a full-screen 3D garden. Sixteen realistic 3D flower species bloom, spread and wilt across tilled garden plots.",
+  "description": "Conway's Game of Life as a full-screen 3D garden. Twenty-five realistic 3D flower species bloom, spread and wilt across tilled garden plots.",
   "tags": ["Simulation", "3D"],
   "createdAt": "2026-11-28",
   "updatedAt": "2026-11-28",

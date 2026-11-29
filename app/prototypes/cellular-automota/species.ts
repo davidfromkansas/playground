@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { flowerColors as C } from "./data";
 
 /**
- * Sixteen flower models built from smooth, curved petal and leaf surfaces.
+ * Twenty-five flower models built from smooth, curved petal and leaf surfaces.
  * Units: one cell is 1 wide; plants stand on y = 0 and fit inside a 0.45 radius.
  *
  * Besides position and colour, every vertex carries:
@@ -1252,6 +1252,616 @@ function chrysanthemum(): FlowerModel {
   return b.done("Chrysanthemum", 0.9);
 }
 
+/** Transform placing a frame at p with its up axis (+y) along dir. */
+function aim(p: V3, dir: V3, spin = 0) {
+  const q = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(...dir).normalize(),
+  );
+  return new THREE.Matrix4()
+    .makeTranslation(...p)
+    .multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
+    .multiply(new THREE.Matrix4().makeRotationY(spin));
+}
+
+/** A closed ellipsoid around c. color gets latitude 0 (top)..1 (bottom) and angle. */
+function blob(
+  b: Builder,
+  c: V3,
+  r: V3,
+  color: (u: number, a: number) => RGB,
+  pivot: V3,
+  rand = 0,
+  part = BLOOM,
+) {
+  b.grid(
+    8,
+    10,
+    (u, v) => {
+      const ph = u * Math.PI;
+      const a = v * TAU;
+      return [
+        c[0] + r[0] * Math.sin(ph) * Math.cos(a),
+        c[1] + r[1] * Math.cos(ph),
+        c[2] + r[2] * Math.sin(ph) * Math.sin(a),
+      ];
+    },
+    (u, v) => color(u, v * TAU),
+    part,
+    pivot,
+    rand,
+  );
+}
+
+/** Points spread evenly over a sphere (or its upper part when cap < 1). */
+function sphere(n: number, cap = 1): V3[] {
+  const out: V3[] = [];
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * (1 + cap);
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = i * GOLDEN;
+    out.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return out;
+}
+
+function allium(): FlowerModel {
+  const b = new Builder();
+  const R = rng(17);
+  stem(b, 0.6, 0.009, 0.015);
+  for (const az of [0.6, 2.9, 4.8])
+    leaf(b, [0, 0.01, 0], az, 0.22, 0.035, 0.5, -0.6, { shape: strap });
+  const star = ramp([0, C.alliumDeep], [0.5, C.allium], [1, C.alliumTip]);
+  const head: V3 = [0, 0.66, 0];
+  const RAD = 0.1;
+  // A ball of tiny six-pointed star florets on short stalks.
+  for (const d of sphere(95, 0.85)) {
+    const p: V3 = [
+      head[0] + d[0] * RAD,
+      head[1] + d[1] * RAD,
+      head[2] + d[2] * RAD,
+    ];
+    const tone = 0.85 + R() * 0.25;
+    b.with(aim(p, d, R() * TAU), () => {
+      for (let i = 0; i < 6; i++)
+        petal(b, [0, 0, 0], (i * TAU) / 6, {
+          len: 0.026,
+          wid: 0.012,
+          tilt: 0.55,
+          curl: -0.3,
+          shape: lance,
+          nu: 2,
+          nv: 1,
+          rand: 0,
+          pivot: [0, -RAD, 0],
+          color: (t) => scale(star(t), tone),
+        });
+    });
+  }
+  blob(
+    b,
+    head,
+    [RAD * 0.92, RAD * 0.92, RAD * 0.92],
+    () => rgb(C.alliumDeep),
+    head,
+  );
+  return b.done("Allium", 1.3);
+}
+
+function hydrangea(): FlowerModel {
+  const b = new Builder();
+  const R = rng(18);
+  stem(b, 0.4, 0.014, 0.02);
+  for (let i = 0; i < 4; i++)
+    leaf(b, [0, 0.1 + i * 0.07, 0], i * 1.7 + 0.4, 0.16, 0.1, 0.25, -0.5, {
+      shape: ovate,
+      wave: 0.03,
+      waveN: 7,
+    });
+  const blue = ramp([0, C.hydraDeep], [0.45, C.hydra], [1, C.hydraLight]);
+  const head: V3 = [0, 0.47, 0];
+  const RAD = 0.15;
+  // A mophead dome of four-petalled florets.
+  for (const d of sphere(60, 0.15)) {
+    const p: V3 = [
+      head[0] + d[0] * RAD,
+      head[1] + d[1] * RAD * 0.75,
+      head[2] + d[2] * RAD,
+    ];
+    const tone = 0.82 + R() * 0.3;
+    b.with(aim(p, d, R() * TAU), () => {
+      for (let i = 0; i < 4; i++)
+        petal(b, [0, 0, 0], (i * TAU) / 4, {
+          len: 0.04,
+          wid: 0.042,
+          tilt: 0.25,
+          curl: -0.2,
+          cup: 0.15,
+          shape: round,
+          nu: 3,
+          nv: 3,
+          rand: d[1] < 0.3 ? R() : 0,
+          pivot: [0, -RAD, 0],
+          color: (t, s) => scale(blue(t), tone * (0.92 + 0.08 * (1 - s * s))),
+        });
+      dome(b, [0, 0.003, 0], 0.006, 0.004, () => rgb(C.hydraEye));
+    });
+  }
+  return b.done("Hydrangea", 1.05);
+}
+
+function passionFlower(): FlowerModel {
+  const b = new Builder();
+  const R = rng(19);
+  stem(b, 0.44, 0.011, 0.03);
+  foliage(b, 0.44);
+  const petalC = ramp([0, C.passionBase], [1, C.passion]);
+  const band = (t: number): RGB =>
+    rgb(t < 0.25 ? C.passionDeep : t < 0.45 ? C.passionWhite : C.passionBlue);
+  b.with(tilt([0, 0.46, 0], 0.55), () => {
+    for (let i = 0; i < 10; i++) {
+      const az = (i * TAU) / 10;
+      petal(b, [0, 0, 0], az, {
+        len: 0.15,
+        wid: 0.05,
+        tilt: 0.12 - (i % 2) * 0.06,
+        curl: -0.1,
+        cup: 0.25,
+        shape: ovate,
+        nu: 5,
+        nv: 3,
+        rand: R(),
+        color: (t, s) => scale(petalC(t), 0.92 + 0.08 * (1 - s * s)),
+      });
+    }
+    // The crown of thin, banded threads.
+    for (let i = 0; i < 64; i++) {
+      const az = (i * TAU) / 64;
+      petal(b, [Math.cos(az) * 0.02, 0.006, Math.sin(az) * 0.02], az, {
+        len: 0.11,
+        wid: 0.007,
+        tilt: 0.3,
+        curl: -0.35 + Math.sin(i * 2.3) * 0.15,
+        shape: strap,
+        nu: 5,
+        nv: 1,
+        rand: 0,
+        pivot: [0, 0, 0],
+        color: band,
+      });
+    }
+    // Centre column with five anthers and three stigmas.
+    tube(
+      b,
+      (t) => [0, t * 0.06, 0],
+      () => 0.008,
+      () => rgb(C.passionColumn),
+      { n: 2, segs: 5, part: BLOOM, pivot: [0, 0, 0] },
+    );
+    for (let i = 0; i < 5; i++) {
+      const az = (i * TAU) / 5;
+      const tip: V3 = [Math.cos(az) * 0.045, 0.045, Math.sin(az) * 0.045];
+      tube(
+        b,
+        (t) => [tip[0] * t, 0.05 - t * 0.005, tip[2] * t],
+        () => 0.003,
+        () => rgb(C.passionColumn),
+        { n: 2, segs: 3, part: BLOOM, pivot: [0, 0, 0] },
+      );
+      blob(
+        b,
+        tip,
+        [0.014, 0.005, 0.009],
+        () => rgb(C.passionAnther),
+        [0, 0, 0],
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      const az = (i * TAU) / 3 + 0.5;
+      const tip: V3 = [Math.cos(az) * 0.03, 0.095, Math.sin(az) * 0.03];
+      tube(
+        b,
+        (t) => [tip[0] * t, 0.06 + t * 0.035, tip[2] * t],
+        () => 0.0028,
+        () => rgb(C.passionStigma),
+        { n: 2, segs: 3, part: BLOOM, pivot: [0, 0, 0] },
+      );
+      blob(
+        b,
+        tip,
+        [0.007, 0.006, 0.007],
+        () => rgb(C.passionStigma),
+        [0, 0, 0],
+      );
+    }
+  });
+  return b.done("Passion flower", 1.25);
+}
+
+function anemone(): FlowerModel {
+  const b = new Builder();
+  const R = rng(20);
+  stem(b, 0.44, 0.01, 0.03);
+  for (let i = 0; i < 3; i++)
+    leaf(b, [0, 0.33, 0], i * 2.1 + 0.3, 0.1, 0.04, 0.2, -0.3, {
+      wave: 0.3,
+      waveN: 7,
+    });
+  for (let i = 0; i < 4; i++)
+    leaf(b, [0, 0.01, 0], i * 1.6, 0.15, 0.06, 0.3, -0.4, {
+      wave: 0.25,
+      waveN: 6,
+    });
+  const red = ramp(
+    [0, C.anemoneRing],
+    [0.2, C.anemoneRing],
+    [0.32, C.anemoneDeep],
+    [1, C.anemone],
+  );
+  b.with(tilt([0, 0.46, 0], 0.5), () => {
+    for (let ring = 0; ring < 2; ring++)
+      for (let i = 0; i < 4; i++) {
+        const az = (i * TAU) / 4 + (ring * Math.PI) / 4;
+        petal(b, [0, ring * 0.004, 0], az, {
+          len: 0.17 - ring * 0.012,
+          wid: 0.14,
+          tilt: 0.22 + ring * 0.12,
+          curl: 0.2,
+          cup: 0.2,
+          wave: 0.02,
+          waveN: 3,
+          shape: round,
+          nu: 6,
+          nv: 5,
+          rand: R(),
+          color: (t, s) =>
+            scale(red(t), 0.88 + 0.12 * (1 - s * s) - ring * 0.05),
+        });
+      }
+    // Ring of dark stamens around a black, velvety centre.
+    for (let i = 0; i < 36; i++) {
+      const az = i * GOLDEN * 4;
+      const r = 0.035 + (i % 3) * 0.006;
+      const tip: V3 = [Math.cos(az) * r, 0.028, Math.sin(az) * r];
+      tube(
+        b,
+        (t) => [
+          tip[0] * (0.6 + 0.4 * t),
+          0.006 + t * 0.022,
+          tip[2] * (0.6 + 0.4 * t),
+        ],
+        () => 0.0022,
+        () => rgb(C.anemoneEye),
+        { n: 1, segs: 3, part: BLOOM, pivot: [0, 0, 0] },
+      );
+      blob(
+        b,
+        tip,
+        [0.004, 0.004, 0.004],
+        () => rgb(C.anemoneAnther),
+        [0, 0, 0],
+      );
+    }
+    dome(
+      b,
+      [0, 0.004, 0],
+      0.032,
+      0.03,
+      (u, a) => scale(rgb(C.anemoneEye), 0.8 + 0.4 * Math.sin(a * 17 + u * 25)),
+      0.15,
+    );
+  });
+  return b.done("Anemone", 1.05);
+}
+
+function bleedingHeart(): FlowerModel {
+  const b = new Builder();
+  const R = rng(21);
+  tube(
+    b,
+    (t) => [0.02 * t, 0.32 * t, 0],
+    () => 0.009,
+    stemColor,
+    { n: 4 },
+  );
+  for (let i = 0; i < 4; i++)
+    leaf(b, [0, 0.08 + i * 0.06, 0], i * 2.4 + 1, 0.15, 0.08, 0.3, -0.6, {
+      wave: 0.2,
+      waveN: 5,
+    });
+  // An arching spray with hearts hanging beneath it, biggest first.
+  const arch = (t: number): V3 => [
+    0.02 + Math.sin(t * 1.9) * 0.3 - 0.12,
+    0.32 + Math.sin(t * Math.PI * 0.85) * 0.2 - t * 0.04,
+    0.06 * t,
+  ];
+  tube(b, arch, (t) => 0.006 * (1 - 0.5 * t), stemColor, { n: 8, segs: 5 });
+  const pink = ramp([0, C.heartDeep], [0.6, C.heart], [1, C.heartLight]);
+  for (let k = 0; k < 6; k++) {
+    const t = 0.32 + k * 0.12;
+    const s = 1.15 - k * 0.11;
+    const top = arch(t);
+    const drop = 0.035 * s;
+    const c: V3 = [top[0], top[1] - drop - 0.032 * s, top[2]];
+    tube(
+      b,
+      (u) => [top[0], top[1] - u * drop, top[2]],
+      () => 0.0018,
+      () => rgb(C.stem),
+      { n: 1, segs: 3, part: BLOOM, pivot: top },
+    );
+    const rand = R();
+    // Two puffed lobes make the heart; a white drop hangs from its point.
+    for (const side of [-1, 1])
+      blob(
+        b,
+        [c[0] + side * 0.018 * s, c[1], c[2]],
+        [0.022 * s, 0.03 * s, 0.017 * s],
+        (u) => pink(1 - u * 0.8),
+        top,
+        rand,
+      );
+    blob(
+      b,
+      [c[0], c[1] - 0.034 * s, c[2]],
+      [0.008 * s, 0.016 * s, 0.008 * s],
+      () => rgb(C.heartTip),
+      top,
+      rand,
+    );
+  }
+  return b.done("Bleeding heart", 1.6);
+}
+
+function fuchsia(): FlowerModel {
+  const b = new Builder();
+  const R = rng(22);
+  const path = (t: number): V3 => [
+    Math.sin(t * 1.8) * 0.18 - 0.06,
+    (0.5 * Math.sin(t * 1.5)) / Math.sin(1.5),
+    0.02 * t,
+  ];
+  tube(b, path, (t) => 0.009 * (1 - 0.4 * t), stemColor, { n: 8, segs: 5 });
+  for (let i = 0; i < 5; i++)
+    leaf(b, path(0.2 + i * 0.13), i * 2.3, 0.1, 0.05, 0.3, -0.5, {
+      shape: ovate,
+    });
+  const sepalC = ramp([0, C.fuchsiaTube], [1, C.fuchsia]);
+  const skirtC = ramp([0, C.fuchsiaSkirtDeep], [1, C.fuchsiaSkirt]);
+  [
+    [0.55, 0.85, -1],
+    [0.78, 0.95, 1],
+    [1, 1.05, 0],
+  ].forEach(([t, s, side]) => {
+    const p = path(t);
+    const hang: V3 = [p[0] + side * 0.02, p[1] - 0.05, p[2] + 0.02];
+    tube(
+      b,
+      (u) => [p[0] + (hang[0] - p[0]) * u, p[1] - 0.05 * u, p[2] + 0.02 * u],
+      () => 0.0018,
+      () => rgb(C.stem),
+      { n: 1, segs: 3, part: BLOOM, pivot: p },
+    );
+    // Built upside down: the flower hangs from its stalk.
+    b.with(
+      new THREE.Matrix4()
+        .makeTranslation(...hang)
+        .multiply(new THREE.Matrix4().makeRotationX(Math.PI - 0.2))
+        .multiply(new THREE.Matrix4().makeScale(s, s, s)),
+      () => {
+        tube(
+          b,
+          (u) => [0, u * 0.045, 0],
+          (u) => 0.008 + u * 0.004,
+          (u) => sepalC(u * 0.3),
+          { n: 2, segs: 6, part: BLOOM, pivot: [0, 0, 0] },
+        );
+        for (let i = 0; i < 4; i++)
+          petal(b, [0, 0.045, 0], (i * TAU) / 4 + 0.4, {
+            len: 0.085,
+            wid: 0.03,
+            tilt: 1.1,
+            curl: -2.2,
+            cup: 0.3,
+            shape: lance,
+            nu: 6,
+            nv: 2,
+            rand: R(),
+            pivot: [0, 0, 0],
+            color: sepalC,
+          });
+        for (let i = 0; i < 4; i++)
+          petal(b, [0, 0.045, 0], (i * TAU) / 4, {
+            len: 0.065,
+            wid: 0.06,
+            tilt: 1.35,
+            curl: -0.15,
+            cup: 0.5,
+            wave: 0.06,
+            waveN: 3,
+            shape: round,
+            nu: 4,
+            nv: 4,
+            rand: R(),
+            pivot: [0, 0, 0],
+            color: (u, v) => scale(skirtC(u), 0.9 + 0.1 * (1 - v * v)),
+          });
+        for (let i = 0; i < 5; i++) {
+          const az = (i * TAU) / 5;
+          const tip: V3 = [
+            Math.cos(az) * 0.015,
+            0.15 + (i % 2) * 0.02,
+            Math.sin(az) * 0.015,
+          ];
+          tube(
+            b,
+            (u) => [tip[0] * u, 0.05 + (tip[1] - 0.05) * u, tip[2] * u],
+            () => 0.0016,
+            () => rgb(C.fuchsia),
+            { n: 1, segs: 2, part: BLOOM, pivot: [0, 0, 0] },
+          );
+          blob(
+            b,
+            tip,
+            [0.004, 0.005, 0.004],
+            () => rgb(C.fuchsiaAnther),
+            [0, 0, 0],
+          );
+        }
+      },
+    );
+  });
+  return b.done("Fuchsia", 1.6);
+}
+
+function callaLily(): FlowerModel {
+  const b = new Builder();
+  const R = rng(23);
+  const path = (t: number): V3 => [Math.sin(t * 2) * 0.02, 0.5 * t, 0];
+  tube(b, path, (t) => 0.012 * (1 - 0.2 * t), stemColor, { n: 4 });
+  for (const az of [0.8, 3.6])
+    leaf(b, [0, 0.01, 0], az, 0.26, 0.13, 0.9, -0.9, { shape: ovate });
+  const spathe = ramp([0, C.callaDeep], [0.6, C.calla], [1, C.callaLight]);
+  b.with(tilt(path(1), 0.45), () => {
+    // One smooth petal wrapped into a funnel, its lip flaring forward.
+    b.grid(
+      9,
+      12,
+      (u, v) => {
+        const a = (v - 0.5) * TAU * 0.92;
+        const front = Math.cos(a);
+        const r = 0.018 + 0.075 * Math.pow(u, 1.3) * (1 + 0.35 * front * u);
+        const y = 0.2 * u + 0.05 * u * u * front;
+        const flare = u > 0.7 ? (u - 0.7) * 0.18 * (0.6 + 0.4 * front) : 0;
+        return [
+          Math.sin(a) * (r + flare),
+          y,
+          Math.cos(a) * (r + flare) + 0.012 * u,
+        ];
+      },
+      (u, v) =>
+        scale(spathe(u), 0.85 + 0.15 * Math.cos((v - 0.5) * TAU * 0.92)),
+      BLOOM,
+      [0, 0, 0],
+      R(),
+    );
+    tube(
+      b,
+      (t) => [0, 0.01 + t * 0.12, 0.01],
+      (t) => 0.009 * (1 - 0.3 * t),
+      () => rgb(C.callaSpadix),
+      { n: 3, segs: 6, part: BLOOM, pivot: [0, 0, 0] },
+    );
+  });
+  return b.done("Calla lily", 1.1);
+}
+
+function magnolia(): FlowerModel {
+  const b = new Builder();
+  const R = rng(24);
+  const bark = ramp([0, C.magnoliaBarkDark], [1, C.magnoliaBark]);
+  const path = (t: number): V3 => [Math.sin(t * 3) * 0.02, 0.4 * t, 0];
+  tube(b, path, (t) => 0.014 * (1 - 0.3 * t), bark, { n: 5 });
+  for (let i = 0; i < 3; i++)
+    leaf(b, path(0.3 + i * 0.2), i * 2.2 + 0.6, 0.15, 0.07, 0.3, -0.4, {
+      shape: ovate,
+    });
+  const tepal = ramp(
+    [0, C.magnoliaDeep],
+    [0.45, C.magnolia],
+    [1, C.magnoliaLight],
+  );
+  b.with(tilt(path(1), 0.3), () => {
+    for (let ring = 0; ring < 3; ring++)
+      for (let i = 0; i < 3; i++) {
+        const az = (i * TAU) / 3 + (ring * TAU) / 9;
+        petal(
+          b,
+          [Math.cos(az) * 0.015, ring * 0.006, Math.sin(az) * 0.015],
+          az,
+          {
+            len: 0.21 - ring * 0.02,
+            wid: 0.13 - ring * 0.01,
+            tilt: 0.45 + ring * 0.3,
+            curl: 0.25 + ring * 0.15,
+            cup: 0.55,
+            shape: ovate,
+            nu: 7,
+            nv: 5,
+            rand: ring === 0 ? R() : 0,
+            pivot: [0, 0, 0],
+            color: (t, s) =>
+              scale(tepal(t), 0.9 + 0.1 * (1 - s * s) - ring * 0.03),
+          },
+        );
+      }
+    dome(b, [0, 0.004, 0], 0.022, 0.06, (u, a) =>
+      scale(rgb(C.magnoliaCone), 0.85 + 0.2 * Math.sin(a * 9 + u * 20)),
+    );
+  });
+  return b.done("Magnolia", 1.2);
+}
+
+function gloriosaLily(): FlowerModel {
+  const b = new Builder();
+  const R = rng(25);
+  const path = stem(b, 0.5, 0.01, 0.04);
+  for (let i = 0; i < 5; i++)
+    leaf(b, path(0.2 + i * 0.13), i * GOLDEN * 2, 0.14, 0.035, 0.5, -0.9, {
+      shape: lance,
+    });
+  const flame = ramp(
+    [0, C.gloriosaBase],
+    [0.25, C.gloriosaGold],
+    [0.5, C.gloriosaDeep],
+    [1, C.gloriosa],
+  );
+  const edge = rgb(C.gloriosaGold);
+  b.with(tilt(path(1), 0.55), () => {
+    // Six wavy petals swept back like flames.
+    for (let i = 0; i < 6; i++) {
+      const az = (i * TAU) / 6;
+      petal(b, [Math.cos(az) * 0.01, 0, Math.sin(az) * 0.01], az, {
+        len: 0.2,
+        wid: 0.05,
+        tilt: 0.55,
+        curl: 1.6,
+        cup: 0.2,
+        wave: 0.16,
+        waveN: 5,
+        shape: lance,
+        nu: 9,
+        nv: 4,
+        rand: R(),
+        color: (t, s) =>
+          Math.abs(s) > 0.75 && t > 0.3
+            ? edge
+            : scale(flame(t), 0.9 + 0.1 * (1 - s * s)),
+      });
+    }
+    // Stamens spread out flat, with a bent style.
+    for (let i = 0; i < 6; i++) {
+      const az = (i * TAU) / 6 + 0.5;
+      const tip: V3 = [Math.cos(az) * 0.08, -0.01, Math.sin(az) * 0.08];
+      tube(
+        b,
+        (t) => [tip[0] * t, -0.01 * t, tip[2] * t],
+        () => 0.0022,
+        () => rgb(C.gloriosaStamen),
+        { n: 2, segs: 3, part: BLOOM, pivot: [0, 0, 0] },
+      );
+      blob(
+        b,
+        tip,
+        [0.012, 0.004, 0.006],
+        () => rgb(C.gloriosaAnther),
+        [0, 0, 0],
+      );
+    }
+  });
+  return b.done("Gloriosa lily", 1.5);
+}
+
 /** Builds all flower models. Call once on the client. */
 export function buildFlowers(): FlowerModel[] {
   return [
@@ -1271,6 +1881,15 @@ export function buildFlowers(): FlowerModel[] {
     gerbera(),
     protea(),
     chrysanthemum(),
+    allium(),
+    hydrangea(),
+    passionFlower(),
+    anemone(),
+    bleedingHeart(),
+    fuchsia(),
+    callaLily(),
+    magnolia(),
+    gloriosaLily(),
   ];
 }
-export const SPECIES_COUNT = 16;
+export const SPECIES_COUNT = 25;
