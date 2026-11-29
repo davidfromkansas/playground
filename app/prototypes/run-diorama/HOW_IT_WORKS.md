@@ -101,7 +101,11 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 
 ## Claymation finish
 
-`clay-look.ts` patches every `MeshStandardMaterial` in the scene (checked every 400 ms from the render loop, so tiles and rebuilt runs are covered) with a hand-made plasticine look inspired by Hudson Christie's clay miniatures: vertices wobble a little in world space (the same at every shared point, so pieces never crack apart), colours are pushed about 20% bolder, three octaves of 3D value noise bend the normals into soft pressed lumps, thumb smudges and tool marks (each octave fades once it is a few pixels wide), the colour varies a few percent across the surface, roughness is capped at 0.6 for a waxy sheen, and a little light glows through at grazing angles. It chains onto any shader patch a material already has. Set `userData.noClay` on a mesh to skip it. Shadows use PCF with `radius = 4` for the soft shadows of a clay set.
+The look follows clay and wooden-toy illustration (Hudson Christie and David's reference images): soft rounded edges, fine grain, soft studio light.
+
+- `clay-look.ts` `clayify()` patches every `MeshStandardMaterial` in the scene (checked every 400 ms from the render loop, so tiles and rebuilt runs are covered). Vertices wobble slightly in world space (the same at every shared point, so pieces never crack apart); soft low-frequency lumps bend the normals; a fine world-space grain speckles the colour (fading before it gets sub-pixel); roughness is capped at 0.6 for a waxy sheen; a little light glows through at grazing angles. It chains onto any patch a material already has. `userData.noClay` skips a mesh.
+- `ClayGradeShader` is the last post pass. It reads the normals and depth the GTAO pass already renders and brightens a few pixels around every convex edge (darkening concave creases slightly), so corners read as rounded bevels catching the light. Silhouettes are skipped by a depth test. Then a light grade (teal shadows, peach highlights, slightly lifted blacks) and fixed fine film grain.
+- Lighting is a soft studio setup: warm key, peach sky fill, coral ground bounce, PCF shadows with `radius = 6`.
 
 ## Sun and weather
 

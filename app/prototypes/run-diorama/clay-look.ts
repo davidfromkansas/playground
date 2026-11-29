@@ -3,7 +3,7 @@ import * as THREE from "three";
 /**
  * Claymation finish for every lit surface in the diorama, after hand-made
  * plasticine miniatures (David pointed at Hudson Christie's work): slightly
- * wobbly shapes, bolder candy colours, soft hand-pressed
+ * wobbly shapes, fine grain, gentle hand-pressed
  * lumps and finger smudges in the surface, a slight unevenness in colour, a
  * waxy sheen, and a little light glowing through at the edges like real
  * plasticine. It patches each MeshStandardMaterial in place (keeping any
@@ -66,7 +66,7 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms) {
     clayNoised(wp * 0.3 + 9.2).x,
     clayNoised(wp * 0.3 + 4.4).x
   ) - 0.5;
-  transformed += inverse(mat3(wm)) * (wob * vec3(0.4, 0.22, 0.4));
+  transformed += inverse(mat3(wm)) * (wob * vec3(0.25, 0.14, 0.25));
 }`,
     )
     .replace(
@@ -97,9 +97,11 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms) {
   // Hand-mixed clay is never perfectly even in colour.
   float clayTint = clayNoised(vClayP * 0.3 + 3.1).x;
   diffuseColor.rgb *= 0.95 + 0.09 * clayTint;
-  // Candy-bright plasticine: push colours a little bolder.
-  float clayLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  diffuseColor.rgb = max(mix(vec3(clayLum), diffuseColor.rgb, 1.2), 0.0);`,
+  // Fine grain pressed into the clay, like sanded plasticine. Fades out
+  // before it gets smaller than a pixel.
+  float grainFade = 1.0 - smoothstep(0.03, 0.09, length(fwidth(vClayP)));
+  float grain = clayNoised(vClayP * 22.0).x - 0.5;
+  diffuseColor.rgb *= 1.0 + grain * 0.14 * grainFade;`,
     )
     .replace(
       "#include <roughnessmap_fragment>",
@@ -115,7 +117,7 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms) {
   // once it gets smaller than a few pixels so it never shimmers.
   float px = length(fwidth(vClayP));
   vec3 g = vec3(0.0);
-  float f = 0.9, w = 0.26;
+  float f = 0.9, w = 0.1;
   for (int k = 0; k < 3; k++) {
     float fade = 1.0 - smoothstep(0.12, 0.35, px * f);
     g += clayNoised(vClayP * f + float(k) * 7.3).yzw * w * fade;
@@ -133,7 +135,7 @@ function patch(shader: THREE.WebGLProgramParametersWithUniforms) {
   // Light glowing through the clay at grazing angles.
   vec3 clayView = isOrthographic ? vec3(0.0, 0.0, 1.0) : normalize(vViewPosition);
   float rim = pow(1.0 - saturate(dot(normal, clayView)), 3.0);
-  totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.18 * rim);
+  totalEmissiveRadiance += diffuseColor.rgb * (0.04 + 0.12 * rim);
 }`,
     );
 }
@@ -154,8 +156,82 @@ export function clayify(root: THREE.Object3D) {
         before(shader, renderer);
         patch(shader);
       };
-      m.customProgramCacheKey = () => `${key()}|clay2`;
+      m.customProgramCacheKey = () => `${key()}|clay3`;
       m.needsUpdate = true;
     }
   });
 }
+
+/**
+ * Final pass for a photographed-clay look. Reads the view-space normals and
+ * depth the ambient-occlusion pass already drew, and brightens a few pixels
+ * on each side of every outward (convex) edge, so corners read as soft,
+ * rounded bevels catching the light, the way sculpted clay and sanded wood
+ * toys do. Then a gentle grade (a touch of teal in the shadows, peach in the
+ * highlights, slightly lifted blacks) and a fixed fine film grain. Runs after
+ * tone mapping, in display colours.
+ */
+export const ClayGradeShader = {
+  name: "ClayGradeShader",
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tNormal: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    resolution: { value: new THREE.Vector2(1, 1) },
+    bevel: { value: 3.0 },
+  },
+  vertexShader: /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+  fragmentShader: /* glsl */ `
+uniform sampler2D tDiffuse, tNormal, tDepth;
+uniform vec2 resolution;
+uniform float bevel;
+varying vec2 vUv;
+float grainHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec3 nAt(vec2 uv) { return texture2D(tNormal, uv).xyz * 2.0 - 1.0; }
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  vec3 c = src.rgb;
+  // Rounded edges: how much the surface bends outward within a few pixels.
+  float d0 = texture2D(tDepth, vUv).x;
+  vec3 n0 = nAt(vUv);
+  float round = 0.0, crease = 0.0;
+  if (d0 < 1.0) {
+    vec2 px = 1.0 / resolution;
+    for (int r = 1; r <= 2; r++) {
+      float rad = bevel * float(r) * 0.5;
+      for (int k = 0; k < 8; k++) {
+        float a = float(k) * 0.7853982;
+        vec2 dir = vec2(cos(a), sin(a));
+        vec2 uv = vUv + dir * px * rad;
+        float d = texture2D(tDepth, uv).x;
+        // Skip silhouettes: the neighbour belongs to something else.
+        if (d >= 1.0 || abs(d - d0) > 0.002) continue;
+        float bend = dot(nAt(uv) - n0, vec3(dir, 0.0));
+        round += max(bend, 0.0);
+        crease += max(-bend, 0.0);
+      }
+    }
+    round = clamp(round / 8.0, 0.0, 1.0);
+    crease = clamp(crease / 8.0, 0.0, 1.0);
+  }
+  c += (vec3(1.0, 0.96, 0.9) - c) * round * 0.55;
+  c *= 1.0 - crease * 0.25;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 1.05);
+  c = mix(vec3(0.5), c, 0.95) + 0.015;
+  c = mix(c, c * 0.8 + vec3(0.1, 0.24, 0.27) * 0.2, (1.0 - l) * 0.3);
+  c = mix(c, c * vec3(1.0, 0.95, 0.9), l * 0.35);
+  float g = grainHash(floor(vUv * resolution)) - 0.5;
+  c += g * 0.045;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
+}`,
+};
