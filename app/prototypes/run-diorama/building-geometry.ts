@@ -5,6 +5,8 @@ import type { Building, FacadeLook, Point } from "./types";
 
 /** Window grid: one cell per this many meters along a wall and per floor. */
 export const BAY = 3.4;
+/** Windows are drawn this much larger than life so they read at diorama scale. */
+const TOY = 1.8;
 /** A UV inside the plain (window-free) margin of the facade texture. */
 const PLAIN: [number, number] = [0.06, 0.06];
 
@@ -102,7 +104,9 @@ export class BuildingMesh {
         const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
         const n: Vec = [q[1] - p[1], 0, -(q[0] - p[0])];
         const uv = (u: number, y: number): [number, number] =>
-          b.windows ? [u / (b.bay ?? BAY), (y - ground) / floorH] : PLAIN;
+          b.windows
+            ? [u / ((b.bay ?? BAY) * TOY), (y - ground) / (floorH * TOY)]
+            : PLAIN;
         const p0: Vec = [p[0], base, p[1]],
           q0: Vec = [q[0], base, q[1]];
         const p1: Vec = [p[0], top, p[1]],
@@ -346,7 +350,10 @@ export class BuildingMesh {
       b.roofShape === "pyramidal";
     const windowsUv = (p: Vec): [number, number] =>
       b.windows
-        ? [(p[0] + p[2]) / (b.bay ?? BAY), (p[1] - ground) / this.look!.floor]
+        ? [
+            (p[0] + p[2]) / ((b.bay ?? BAY) * TOY),
+            (p[1] - ground) / (this.look!.floor * TOY),
+          ]
         : PLAIN;
     let prev = local.map((p) => world(p, 0));
     let prevLocal = local;

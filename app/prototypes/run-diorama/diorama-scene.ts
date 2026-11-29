@@ -547,7 +547,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     // reflection, each window a touch different.
     float rnd = fract(sin(dot(cellId, vec2(12.9898, 78.233))) * 43758.5453);
     float g = clamp((c.y - y0) / max(h, 1e-3), 0.0, 1.0);
-    vec3 glass = mix(vGlass * 0.55, min(vGlass * 1.5 + 0.12, vec3(1.0)), smoothstep(0.15, 0.95, g));
+    vec3 glass = mix(vGlass * 0.4, min(vGlass * 1.4 + 0.1, vec3(1.0)), smoothstep(0.15, 0.95, g));
     glass *= 0.85 + 0.3 * rnd;
     float streak = smoothstep(0.05, 0.0, abs(fract((c.x - x0) / w + g * 0.6) - 0.5) - 0.12);
     glass += 0.06 * streak;
@@ -562,7 +562,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     vec3 pane = mix(glass, wallC * 0.75, mull);
     col = mix(col, pane, win);
     // Far away the pattern shrinks below a pixel: fade to its average.
-    float far = smoothstep(0.3, 0.7, max(aa.x, aa.y));
+    float far = smoothstep(0.45, 0.9, max(aa.x, aa.y));
     vec3 avg = mix(wallC * 0.95, vGlass, w * h * 0.75);
     diffuseColor.rgb = mix(col, avg, far);
     glassAmt = win * (1.0 - mull) * (1.0 - far);
