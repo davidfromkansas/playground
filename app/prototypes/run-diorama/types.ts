@@ -48,6 +48,10 @@ export type Road = {
   width: number;
   kind: "road" | "path" | "rail";
   line: Point[];
+  /** Carried on a bridge or viaduct (OSM bridge=*). */
+  bridge?: boolean;
+  /** Deck height (diorama meters) at each point of `line`, for bridges. */
+  heights?: number[];
 };
 export type RoofShape =
   | "flat"

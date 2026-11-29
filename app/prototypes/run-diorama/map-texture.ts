@@ -78,10 +78,12 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     ctx.stroke();
   };
   for (const w of features.waterways) stroke(w, palette.water, 0);
-  const roads = features.roads
+  // Bridges are built in 3D, so they aren't painted on the ground.
+  const onGround = features.roads.filter((r) => !r.bridge);
+  const roads = onGround
     .filter((r) => r.kind === "road")
     .sort((a, b) => a.width - b.width);
-  const paths = features.roads.filter((r) => r.kind === "path");
+  const paths = onGround.filter((r) => r.kind === "path");
   for (const r of paths) {
     stroke(r, palette.path, 0);
     linePath(m, r.line, mk);
@@ -100,7 +102,7 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
   for (const r of roads.filter((r) => r.width >= 7))
     stroke(r, palette.roadLine, -r.width + 0.5);
   ctx.setLineDash([]);
-  for (const r of features.roads.filter((r) => r.kind === "rail")) {
+  for (const r of onGround.filter((r) => r.kind === "rail")) {
     stroke(r, palette.rail, 0);
     ctx.setLineDash([2 * k, 2 * k]);
     stroke(r, palette.railTie, -1.5);

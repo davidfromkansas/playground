@@ -610,3 +610,23 @@ export function applyReadings(
   }
   return out;
 }
+
+/** The scan's top surface at a point: height (diorama meters) and sRGB colour. */
+export function topAt(cap: Capture, x: number, z: number) {
+  const { n, height, color } = cap.top;
+  const half = cap.size / 2;
+  const i = Math.floor(((x + half) / cap.size) * n),
+    j = Math.floor(((half - z) / cap.size) * n);
+  if (i < 0 || j < 0 || i >= n || j >= n) return null;
+  const k = j * n + i;
+  const h = height[k];
+  if (Number.isNaN(h)) return null;
+  return {
+    h,
+    c: [color[k * 4] / 255, color[k * 4 + 1] / 255, color[k * 4 + 2] / 255] as [
+      number,
+      number,
+      number,
+    ],
+  };
+}

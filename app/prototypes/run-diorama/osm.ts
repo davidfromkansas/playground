@@ -269,13 +269,19 @@ export function parseFeatures(
         el.geometry.length > 3 &&
         el.geometry[0].lat === el.geometry[el.geometry.length - 1].lat &&
         el.geometry[0].lon === el.geometry[el.geometry.length - 1].lon;
+      const bridge = !!t.bridge && t.bridge !== "no";
       if (t.highway && !t.area) {
         if (PATHS.has(t.highway))
-          out.roads.push({ width: 2.2, kind: "path", line });
+          out.roads.push({ width: 2.2, kind: "path", line, bridge });
         else if (ROAD_WIDTH[t.highway])
-          out.roads.push({ width: ROAD_WIDTH[t.highway], kind: "road", line });
+          out.roads.push({
+            width: ROAD_WIDTH[t.highway],
+            kind: "road",
+            line,
+            bridge,
+          });
       } else if (t.railway && !closed) {
-        out.roads.push({ width: 4, kind: "rail", line });
+        out.roads.push({ width: 4, kind: "rail", line, bridge });
       } else if (t.waterway && !closed) {
         out.waterways.push({
           width: t.waterway === "river" ? 18 : t.waterway === "canal" ? 10 : 4,

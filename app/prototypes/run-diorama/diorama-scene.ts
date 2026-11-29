@@ -14,6 +14,7 @@ import { facadeTile } from "./facade";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { Traffic } from "./traffic";
+import { Bridges } from "./bridges";
 import {
   applyReadings,
   readBuilding,
@@ -58,6 +59,7 @@ export class DioramaScene {
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
   private traffic?: Traffic;
+  private bridges?: Bridges;
   /** What the toy buildings were built from, to rebuild them from Google's scan. */
   private toy?: {
     features: NonNullable<SceneData["features"]>;
@@ -247,6 +249,10 @@ export class DioramaScene {
 
     if (features && (!tilesKey || toy)) {
       this.toy = { features, y };
+      // Bridges first: they resample their roads and set deck heights,
+      // which the traffic then drives on.
+      this.bridges = new Bridges(features.roads, y, f.size);
+      this.root.add(this.bridges.group);
       this.traffic = new Traffic(features.roads, y, f.size);
       this.root.add(this.traffic.mesh);
       const wet = waterMask(f, features);
@@ -286,6 +292,7 @@ export class DioramaScene {
         return r;
       },
     );
+    this.bridges?.measure(cap);
     console.info(
       `Run Diorama: measured ${measured} of ${Math.min(features.buildings.length, MAX_BUILDINGS)} buildings from Google's scan, ${roofs.length} rooftop items.`,
     );
@@ -780,6 +787,9 @@ export class DioramaScene {
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
     if (this.traffic) this.root.remove(this.traffic.mesh);
+    if (this.bridges) this.root.remove(this.bridges.group);
+    this.bridges?.dispose();
+    this.bridges = undefined;
     this.traffic?.dispose();
     this.traffic = undefined;
     this.water?.dispose();

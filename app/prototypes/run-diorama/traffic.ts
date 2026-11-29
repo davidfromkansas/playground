@@ -16,7 +16,15 @@ const CAR_COLORS = [
 /** Cars are drawn a bit larger than life so they read at diorama scale. */
 const CAR_SCALE = 1.7;
 
-type Lane = { pts: Point[]; cum: number[]; length: number; offset: number };
+type Lane = {
+  pts: Point[];
+  cum: number[];
+  length: number;
+  offset: number;
+  /** For bridges: the road whose deck heights apply, and this lane's start index. */
+  road?: Road;
+  start: number;
+};
 type Car = { lane: Lane; at: number; speed: number; dir: 1 | -1 };
 
 /** A toy car: body, cabin and dark windows, in one geometry with colours. */
@@ -60,12 +68,15 @@ export class Traffic {
     for (const r of roads) {
       if (r.kind !== "road" || r.width < 6 || r.line.length < 2) continue;
       // Only the stretches inside the square carry cars.
-      const pieces: Point[][] = [[]];
-      for (const p of r.line) {
-        if (inside(p)) pieces[pieces.length - 1].push(p);
-        else if (pieces[pieces.length - 1].length) pieces.push([]);
-      }
-      for (const pts of pieces) {
+      const pieces: { pts: Point[]; start: number }[] = [];
+      let cur: { pts: Point[]; start: number } | null = null;
+      r.line.forEach((p, idx) => {
+        if (inside(p)) {
+          if (!cur) pieces.push((cur = { pts: [], start: idx }));
+          cur.pts.push(p);
+        } else cur = null;
+      });
+      for (const { pts, start } of pieces) {
         if (pts.length < 2) continue;
         const cum = [0];
         for (let i = 1; i < pts.length; i++)
@@ -75,7 +86,14 @@ export class Traffic {
           );
         const length = cum[cum.length - 1];
         if (length > 30)
-          lanes.push({ pts, cum, length, offset: r.width * 0.25 });
+          lanes.push({
+            pts,
+            cum,
+            length,
+            offset: r.width * 0.25,
+            road: r.heights ? r : undefined,
+            start,
+          });
       }
     }
     const total = lanes.reduce((a, l) => a + l.length, 0);
@@ -142,7 +160,12 @@ export class Traffic {
       const x = ax + (bx - ax) * t - dz * lane.offset,
         z = az + (bz - az) * t + dx * lane.offset;
       this.q.setFromAxisAngle(this.up, Math.atan2(-dz, dx));
-      this.m.compose(this.v.set(x, this.y(x, z), z), this.q, this.s);
+      const h = lane.road?.heights;
+      const y = h
+        ? h[lane.start + i - 1] +
+          (h[lane.start + i] - h[lane.start + i - 1]) * t
+        : this.y(x, z);
+      this.m.compose(this.v.set(x, y, z), this.q, this.s);
       this.mesh.setMatrixAt(k, this.m);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
