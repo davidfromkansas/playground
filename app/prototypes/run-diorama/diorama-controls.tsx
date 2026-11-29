@@ -19,6 +19,8 @@ type Props = {
   change: (s: Settings) => void;
   runs: Run[];
   run: Run;
+  /** Photoreal scans have real hills, buildings and trees, so those controls hide. */
+  photoreal: boolean;
 };
 
 function randomize(s: Settings, runs: Run[]): Settings {
@@ -30,7 +32,16 @@ function randomize(s: Settings, runs: Run[]): Settings {
   return next;
 }
 
-export function DioramaControls({ settings, change, runs, run }: Props) {
+export function DioramaControls({
+  settings,
+  change,
+  runs,
+  run,
+  photoreal,
+}: Props) {
+  const scanned = new Set<string>(
+    photoreal ? ["relief", "buildings", "trees"] : [],
+  );
   const fields = (
     <div className="control-fields">
       <label>
@@ -47,38 +58,42 @@ export function DioramaControls({ settings, change, runs, run }: Props) {
           ))}
         </NativeSelect>
       </label>
-      {ranges.map((r) => (
-        <label key={r.key}>
-          {r.label}
-          <output>
-            {settings[r.key]}
-            {r.unit}
-          </output>
-          <input
-            type="range"
-            min={r.min}
-            max={r.max}
-            step={r.step}
-            value={settings[r.key]}
-            onChange={(e) =>
-              change({ ...settings, [r.key]: Number(e.target.value) })
-            }
-          />
-        </label>
-      ))}
-      {toggles.map((t) => (
-        <div
-          key={t.key}
-          className="mt-2 flex min-h-11 items-center justify-between text-sm"
-        >
-          <label htmlFor={`toggle-${t.key}`}>{t.label}</label>
-          <Switch
-            id={`toggle-${t.key}`}
-            checked={settings[t.key]}
-            onCheckedChange={(on) => change({ ...settings, [t.key]: on })}
-          />
-        </div>
-      ))}
+      {ranges
+        .filter((r) => !scanned.has(r.key))
+        .map((r) => (
+          <label key={r.key}>
+            {r.label}
+            <output>
+              {settings[r.key]}
+              {r.unit}
+            </output>
+            <input
+              type="range"
+              min={r.min}
+              max={r.max}
+              step={r.step}
+              value={settings[r.key]}
+              onChange={(e) =>
+                change({ ...settings, [r.key]: Number(e.target.value) })
+              }
+            />
+          </label>
+        ))}
+      {toggles
+        .filter((t) => !scanned.has(t.key))
+        .map((t) => (
+          <div
+            key={t.key}
+            className="mt-2 flex min-h-11 items-center justify-between text-sm"
+          >
+            <label htmlFor={`toggle-${t.key}`}>{t.label}</label>
+            <Switch
+              id={`toggle-${t.key}`}
+              checked={settings[t.key]}
+              onCheckedChange={(on) => change({ ...settings, [t.key]: on })}
+            />
+          </div>
+        ))}
       <div className="actions mt-4 flex">
         <Button
           aria-label="Randomize"

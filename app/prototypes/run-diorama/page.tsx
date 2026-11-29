@@ -4,12 +4,16 @@ import { defaults, isSettings, sampleRuns, storageKey } from "./data";
 import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
 import { RunCaption } from "./run-caption";
-import { loadRuns } from "./load-runs";
+import { loadConfig } from "./load-runs";
 import type { Run, Settings } from "./types";
 
 export default function RunDiorama() {
   const [settings, setSettings] = useState(defaults);
   const [runs, setRuns] = useState<Run[]>(sampleRuns);
+  const [tilesKey, setTilesKey] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [tilesFailed, setTilesFailed] = useState(false);
   useEffect(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
@@ -17,7 +21,10 @@ export default function RunDiorama() {
     } catch {
       /* Defaults also work with restricted storage. */
     }
-    loadRuns().then((list) => list.length && setRuns(list));
+    loadConfig().then((c) => {
+      if (c.runs.length) setRuns(c.runs);
+      setTilesKey(c.tilesKey);
+    });
   }, []);
   function change(next: Settings) {
     setSettings(next);
@@ -40,7 +47,21 @@ export default function RunDiorama() {
       </p>
       <div className="workbench">
         <div>
-          <DioramaView run={run} settings={settings} />
+          <DioramaView
+            run={run}
+            settings={settings}
+            tilesKey={tilesKey}
+            onTilesFailed={() => {
+              setTilesFailed(true);
+              setTilesKey(null);
+            }}
+          />
+          {tilesFailed && (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Google 3D couldn&apos;t load, so this shows map models. Check that
+              the key has the Map Tiles API turned on.
+            </p>
+          )}
           <RunCaption run={run} />
         </div>
         <DioramaControls
@@ -48,6 +69,7 @@ export default function RunDiorama() {
           change={change}
           runs={runs}
           run={run}
+          photoreal={!!tilesKey}
         />
       </div>
     </main>

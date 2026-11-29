@@ -7,6 +7,7 @@ import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
 import { facadeTile } from "./facade";
+import { GoogleCity } from "./google-tiles";
 
 /** The model is built in meters, then scaled so the square is this many units wide. */
 const WORLD = 100;
@@ -39,6 +40,11 @@ export class DioramaScene {
   private tube?: THREE.Mesh<THREE.TubeGeometry>;
   private curve?: THREE.Curve<THREE.Vector3>;
   private runner?: THREE.Mesh;
+  private google?: GoogleCity;
+  /** Receives Google's required data credits while photoreal tiles show. */
+  onCredits: (text: string) => void = () => {};
+  /** Called when photoreal tiles can't load, so the page can fall back. */
+  onTilesFailed: () => void = () => {};
   private opts: Options = {
     buildings: true,
     trees: true,
@@ -103,6 +109,7 @@ export class DioramaScene {
       bottom: -halfH,
     });
     this.camera.updateProjectionMatrix();
+    this.google?.resize();
     this.dirty = true;
   }
 
@@ -116,7 +123,7 @@ export class DioramaScene {
   }
 
   /** Rebuilds the whole model for a run's cutout. */
-  build(data: SceneData, relief: number) {
+  build(data: SceneData, relief: number, tilesKey?: string) {
     this.clear();
     const { frame: f, terrain: t, features } = data;
     const half = f.size / 2;
@@ -143,6 +150,31 @@ export class DioramaScene {
     );
     surface.receiveShadow = true;
     this.root.add(surface);
+    if (tilesKey) {
+      // The photoreal scan replaces the painted ground, buildings and trees.
+      surface.visible = false;
+      const step = Math.max(1, Math.floor(data.route.length / 30));
+      const probes = data.route
+        .filter((_, i) => i % step === 0)
+        .map(([x, z]) => new THREE.Vector3(x, y(x, z), z));
+      this.google = new GoogleCity(this.camera, this.renderer, {
+        key: tilesKey,
+        lat: f.lat0,
+        lng: f.lng0,
+        height: t.min,
+        halfWorld: WORLD / 2,
+        probes,
+        onChange: () => (this.dirty = true),
+        onCredits: (text) => this.onCredits(text),
+        onFail: () => {
+          console.warn(
+            "Google 3D tiles failed to load; falling back to map models.",
+          );
+          this.onTilesFailed();
+        },
+      });
+      this.root.add(this.google.group);
+    }
 
     // Cut sides: soil strata that follow the surface down to a flat base.
     this.root.add(this.sides(t.heights, n, half, relief, t.min, thickness));
@@ -154,7 +186,7 @@ export class DioramaScene {
     shadow.receiveShadow = true;
     this.root.add(shadow);
 
-    if (features) {
+    if (features && !tilesKey) {
       this.buildingsMesh = this.buildings(features.buildings, y);
       if (this.buildingsMesh) this.root.add(this.buildingsMesh);
       const data = mask.getImageData(
@@ -476,6 +508,7 @@ export class DioramaScene {
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
     this.controls.update();
+    this.google?.update();
     const animating = this.opts.animate && !this.reduced && !!this.tube;
     if (this.tube && this.curve && this.runner) {
       const total = this.tube.geometry.index!.count;
@@ -504,6 +537,8 @@ export class DioramaScene {
   };
 
   private clear() {
+    this.google?.dispose();
+    this.google = undefined;
     for (const child of [...this.root.children]) {
       this.root.remove(child);
       child.traverse((o) => {

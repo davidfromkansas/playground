@@ -17,10 +17,18 @@ type Status =
 export function DioramaView({
   run,
   settings,
+  tilesKey,
+  onTilesFailed,
 }: {
   run: Run;
   settings: Settings;
+  /** undefined until known; null means use the map models. */
+  tilesKey: string | null | undefined;
+  onTilesFailed: () => void;
 }) {
+  const failed = useRef(onTilesFailed);
+  failed.current = onTilesFailed;
+  const [credits, setCredits] = useState("");
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<DioramaScene | null>(null);
   const [webgl, setWebgl] = useState(true);
@@ -38,6 +46,8 @@ export function DioramaView({
       return;
     }
     scene.current = s;
+    s.onCredits = setCredits;
+    s.onTilesFailed = () => failed.current();
     const fit = () => s.resize(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
@@ -52,9 +62,25 @@ export function DioramaView({
   useEffect(() => {
     let live = true;
     setStatus({ state: "loading" });
+    setCredits("");
+    if (tilesKey === undefined) return;
     // Wait briefly so dragging the size slider doesn't fire a request per step.
     const timer = setTimeout(() => {
       const job = sceneFor(run, padding);
+      if (tilesKey) {
+        // Photoreal mode: real hills at true scale, scanned buildings and trees.
+        job.base
+          .then((data) => {
+            if (!live) return;
+            scene.current?.build(data, 1, tilesKey);
+            setStatus({ state: "ready" });
+          })
+          .catch(
+            (e: Error) =>
+              live && setStatus({ state: "error", message: e.message }),
+          );
+        return;
+      }
       job.base
         .then((data) => {
           if (!live) return;
@@ -89,7 +115,7 @@ export function DioramaView({
       live = false;
       clearTimeout(timer);
     };
-  }, [run, padding, relief, attempt]);
+  }, [run, padding, relief, attempt, tilesKey]);
 
   useEffect(
     () => scene.current?.setOptions({ buildings, trees, spin, animate }),
@@ -140,6 +166,9 @@ export function DioramaView({
           </div>
         )}
       </figure>
+      {tilesKey && credits && (
+        <p className="mt-2 text-xs text-muted-foreground">Google · {credits}</p>
+      )}
       {status.state === "partial" && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
           <span>{status.message}</span>

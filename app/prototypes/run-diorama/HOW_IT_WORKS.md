@@ -47,7 +47,18 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 - The scene shows in two steps: ground and route as soon as elevation loads ("Loading the ground"), then streets, buildings and trees when the map data arrives ("Adding streets and buildings"), which can take 10–30 s for a dense city.
 - Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
 
-## Buildings
+## Photoreal mode (Google 3D Tiles)
+
+When the `GOOGLE_MAP_TILES_KEY` environment variable is set (a Google Maps Platform key with the Map Tiles API enabled), `/api/run-diorama/runs` also returns `tilesKey` and the diorama shows Google Photorealistic 3D Tiles instead of the painted map, OSM buildings and trees (`google-tiles.ts`, using `3d-tiles-renderer`):
+- `ReorientationPlugin` puts the square's centre at the origin; the tiles group is turned 180° so x is east and z south, like the rest of the model.
+- Four clipping planes cut the scan to the square; the soil sides and base stay.
+- The scan's ground is aligned to the route by casting down at ~30 route points and taking a low percentile of the height difference (Google uses ellipsoid heights; the elevation tiles use sea level).
+- Hills are shown at true scale, so the Hill height, Buildings and Trees controls hide.
+- Google's data credits show under the diorama, as their terms require.
+- If the tileset fails (bad key, API off) or nothing loads within 25 s, the page falls back to map models and says so.
+- Draco decoders load from gstatic.com.
+
+## Buildings (map-model mode)
 
 Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep their real silhouettes:
 
@@ -64,7 +75,7 @@ None at runtime.
 
 ## Key Dependencies
 
-three (WebGL, OrbitControls, BufferGeometryUtils), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
+three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
 
 ## Component Tree
 
@@ -94,6 +105,7 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - `building-tags.ts` — turns building tags into heights, roof shape and colours.
 - `building-geometry.ts` — walls, roofs and window UVs for all buildings.
 - `facade.ts` — the window/floor texture tile.
+- `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-caption.tsx` — UI.
 - `metadata.json` — gallery entry.
