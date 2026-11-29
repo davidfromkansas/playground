@@ -53,8 +53,8 @@ export class DioramaScene {
   private camera = new THREE.OrthographicCamera();
   private controls: OrbitControls;
   private root = new THREE.Group();
-  private sun = new THREE.DirectionalLight(0xfff0d8, 2.9);
-  private hemi = new THREE.HemisphereLight(0xf4e8e0, 0xd49a88, 1.35);
+  private sun = new THREE.DirectionalLight(0xfff6ec, 2.9);
+  private hemi = new THREE.HemisphereLight(0xe4ecf5, 0xb5ad9f, 1.35);
   private sky?: Sky;
   private weather?: WeatherFx;
   private composer: EffectComposer;
@@ -120,7 +120,8 @@ export class DioramaScene {
     // For poking at the scene from devtools while tuning.
     (window as unknown as { __diorama?: unknown }).__diorama = this;
 
-    // Soft studio light: a warm key, a peach fill and a coral bounce.
+    // Soft studio light: a warm key, a neutral sky fill and a neutral bounce,
+    // so buildings keep their true colours.
     this.sun.position.set(-70, 120, 45);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -247,10 +248,10 @@ export class DioramaScene {
     this.renderer.toneMappingExposure = 1.05;
     if (!sky) {
       this.sun.position.set(-70, 120, 45);
-      this.sun.color.set(0xfff0d8);
+      this.sun.color.set(0xfff6ec);
       this.sun.intensity = 2.9;
       this.hemi.intensity = 1.35;
-      this.hemi.color.set(0xf4e8e0);
+      this.hemi.color.set(0xe4ecf5);
       this.water?.setSun(this.sun.position);
       this.water?.setWeather(null);
       this.dirty = true;
@@ -271,13 +272,13 @@ export class DioramaScene {
     // Warm and low near sunrise and sunset, white at midday, blue moonlight at night.
     const warm = THREE.MathUtils.smoothstep(sky.elevation, 2, 30);
     if (night) this.sun.color.set(0x9db4ff);
-    else this.sun.color.set(0xffa860).lerp(new THREE.Color(0xfff0d8), warm);
+    else this.sun.color.set(0xffa860).lerp(new THREE.Color(0xfff6ec), warm);
     const clouds = Math.min(1, sky.cloud);
     const dusk = night ? 0.25 : 0.55 + 0.45 * warm;
     this.sun.intensity = 2.9 * dusk * (1 - 0.7 * clouds);
     this.hemi.intensity = (night ? 0.55 : 1.35) * (1 + 0.35 * clouds);
     this.hemi.color
-      .set(night ? 0x5a6a9a : 0xf4e8e0)
+      .set(night ? 0x5a6a9a : 0xe4ecf5)
       .lerp(new THREE.Color(0xd8dde2), clouds * 0.7);
     if (night) this.renderer.toneMappingExposure = 0.8;
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);

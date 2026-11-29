@@ -167,8 +167,8 @@ export function clayify(root: THREE.Object3D) {
  * depth the ambient-occlusion pass already drew, and brightens a few pixels
  * on each side of every outward (convex) edge, so corners read as soft,
  * rounded bevels catching the light, the way sculpted clay and sanded wood
- * toys do. Then a gentle grade (a touch of teal in the shadows, peach in the
- * highlights, slightly lifted blacks) and a fixed fine film grain. Runs after
+ * toys do. Then slightly lifted blacks (no colour tint, so true colours
+ * stay true) and a fixed fine film grain. Runs after
  * tone mapping, in display colours.
  */
 export const ClayGradeShader = {
@@ -223,13 +223,11 @@ void main() {
     round = clamp(round / 8.0, 0.0, 1.0);
     crease = clamp(crease / 8.0, 0.0, 1.0);
   }
-  c += (vec3(1.0, 0.96, 0.9) - c) * round * 0.55;
+  c += (vec3(1.0) - c) * round * 0.5;
   c *= 1.0 - crease * 0.25;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, 1.05);
   c = mix(vec3(0.5), c, 0.95) + 0.015;
-  c = mix(c, c * 0.8 + vec3(0.1, 0.24, 0.27) * 0.2, (1.0 - l) * 0.3);
-  c = mix(c, c * vec3(1.0, 0.95, 0.9), l * 0.35);
   float g = grainHash(floor(vUv * resolution)) - 0.5;
   c += g * 0.03;
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
