@@ -1,0 +1,9 @@
+{
+  "title": "iMessage CRM",
+  "description": "A light personal CRM on top of your texts: who's waiting on a reply, who you haven't checked in with, and notes on each person.",
+  "tags": ["Productivity", "Messaging"],
+  "createdAt": "2026-11-29",
+  "updatedAt": "2026-11-29T18:00:00Z",
+  "hidden": false,
+  "public": false
+}
