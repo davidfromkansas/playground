@@ -99,6 +99,10 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 - Walls carry a repeating window-and-floor texture: one cell per 3.4 m bay and 3.2 m floor, measured from the ground so floors line up across parts.
 - Pitched roofs are lofted from the footprint toward a ridge, point or ring in a frame aligned with the longest wall (`building-geometry.ts`). All buildings merge into one mesh.
 
+## Claymation finish
+
+`clay-look.ts` patches every `MeshStandardMaterial` in the scene (checked every 400 ms from the render loop, so tiles and rebuilt runs are covered) with a hand-made plasticine look inspired by Hudson Christie's clay miniatures: vertices wobble a little in world space (the same at every shared point, so pieces never crack apart), colours are pushed about 20% bolder, three octaves of 3D value noise bend the normals into soft pressed lumps, thumb smudges and tool marks (each octave fades once it is a few pixels wide), the colour varies a few percent across the surface, roughness is capped at 0.6 for a waxy sheen, and a little light glows through at grazing angles. It chains onto any shader patch a material already has. Set `userData.noClay` on a mesh to skip it. Shadows use PCF with `radius = 4` for the soft shadows of a clay set.
+
 ## Sun and weather
 
 - `sky.ts` computes the sun's compass bearing and height for the run's start (a low-precision solar ephemeris) and reads that hour's weather from Open-Meteo. Without `start`, noon is assumed; without weather, a clear day.
@@ -154,6 +158,7 @@ RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of r
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `clay-look.ts` — the claymation surface finish applied to every lit material.
 - `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-carousel.tsx` — UI.
 - `metadata.json` — gallery entry.

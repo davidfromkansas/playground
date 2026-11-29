@@ -13,6 +13,7 @@ import { BuildingMesh } from "./building-geometry";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { pierMesh } from "./piers";
+import { clayify } from "./clay-look";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
@@ -86,6 +87,7 @@ export class DioramaScene {
   private reduced = false;
   private dirty = true;
   private frame = 0;
+  private clayAt = -1e9;
   private start = performance.now();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -96,7 +98,8 @@ export class DioramaScene {
     });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Plain PCF honours shadow.radius, for the soft shadows of a clay set.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // Filmic but colour-true, so the toy palette keeps its hues.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -115,6 +118,8 @@ export class DioramaScene {
     sc.far = 400;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 4;
+    this.sun.shadow.blurSamples = 16;
     this.scene.add(this.hemi, this.sun, this.root);
 
     // Isometric view: equal angles to all three axes.
@@ -969,6 +974,12 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     )
       return;
     this.dirty = false;
+    // Anything added since the last check (tiles, rebuilt runs) gets the
+    // claymation finish before it is drawn.
+    if (now - this.clayAt > 400) {
+      clayify(this.scene);
+      this.clayAt = now;
+    }
     this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
   };
