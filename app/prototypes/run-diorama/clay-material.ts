@@ -108,7 +108,7 @@ ${colours}`,
         /* glsl */ `
 #ifdef USE_MAP
   // A blurry read: the photo only hints at what a surface is.
-  vec3 p = sqrt(texture(map, vMapUv, 3.0).rgb);
+  vec3 p = sqrt(texture(map, vMapUv, 4.5).rgb);
 #else
   vec3 p = vec3(0.6);
 #endif
@@ -126,7 +126,7 @@ ${colours}`,
   vec3 clay;
   if (up > 0.72 && above < 2.5) {
     if (green > 0.015) clay = clay_grass;
-    else if (blue > 0.03 && lum < 0.5) clay = clay_water;
+    else if (p.b - p.r > 0.015 && lum < 0.5) clay = clay_water;
     else if (lum < 0.4) clay = clay_road;
     else if (red > 0.08) clay = clay_sand;
     else clay = clay_paving;
@@ -135,9 +135,9 @@ ${colours}`,
   } else {
     // Buildings keep their own colour, pushed brighter and bolder like a toy
     // and snapped to a few steps, so each one stays recognisable.
-    vec3 toy = clamp(mix(vec3(lum), p, 1.9), 0.0, 1.0);
-    toy = mix(toy, vec3(1.0), up > 0.55 ? 0.12 : 0.3);
-    toy = floor(toy * 7.0 + 0.5) / 7.0;
+    vec3 toy = clamp(mix(vec3(lum), p, 2.6), 0.0, 1.0);
+    toy = mix(toy, vec3(1.0), up > 0.55 ? 0.25 : 0.4);
+    toy = floor(toy * 6.0 + 0.5) / 6.0;
     clay = toy * toy;
   }
   // Two soft shade steps keep a little of the scan's light and dark.

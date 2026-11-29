@@ -80,9 +80,10 @@ export class GoogleCity {
         recenter: true,
       }),
     );
-    // The library measures orthographic pixels in scene units but tile error
-    // in meters, so the target is converted to keep about 6 screen pixels.
-    tiles.errorTarget = 6 / opts.clay.scale;
+    // Coarse tiles are enough: the shapes are repainted, so detail in the
+    // photos is wasted download. The library measures orthographic pixels in
+    // scene units but tile error in meters, hence the scale.
+    tiles.errorTarget = 16 / opts.clay.scale;
     tiles.setCamera(camera);
     tiles.setResolutionFromRenderer(camera, renderer);
     tiles.addEventListener(
