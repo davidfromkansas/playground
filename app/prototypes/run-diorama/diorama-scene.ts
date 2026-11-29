@@ -197,6 +197,7 @@ export class DioramaScene {
       this.hemi.intensity = 1.25;
       this.hemi.color.set(0xcfe4ff);
       this.water?.setSun(this.sun.position);
+      this.water?.setWeather(null);
       this.dirty = true;
       return;
     }
@@ -226,6 +227,7 @@ export class DioramaScene {
     if (night) this.renderer.toneMappingExposure = 0.8;
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
     this.water?.setSun(this.sun.position);
+    this.water?.setWeather(sky.wind, sky.cloud);
     this.weather = new WeatherFx(sky);
     this.scene.add(this.weather.group);
     this.dirty = true;
@@ -319,6 +321,7 @@ export class DioramaScene {
       if (wet) {
         this.water = new LiveWater(f, wet, y);
         this.water.setSun(this.sun.position);
+        this.water.setWeather(this.sky?.wind ?? null, this.sky?.cloud ?? 0);
         this.root.add(this.water.mesh);
       }
       this.buildingsMesh = this.buildings(features.buildings, y);
@@ -933,6 +936,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     )
       return;
     this.dirty = false;
+    this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
   };
 
