@@ -231,7 +231,7 @@ void main() {
   c = mix(c, c * 0.8 + vec3(0.1, 0.24, 0.27) * 0.2, (1.0 - l) * 0.3);
   c = mix(c, c * vec3(1.0, 0.95, 0.9), l * 0.35);
   float g = grainHash(floor(vUv * resolution)) - 0.5;
-  c += g * 0.045;
+  c += g * 0.03;
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
 }`,
 };

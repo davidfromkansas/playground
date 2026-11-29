@@ -111,8 +111,8 @@ export class DioramaScene {
     });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
-    // Plain PCF honours shadow.radius, for the soft shadows of a clay set.
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Smoothly filtered soft shadows (PCF with a radius dithers into speckles).
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // Filmic but colour-true, so the toy palette keeps its hues.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -131,8 +131,6 @@ export class DioramaScene {
     sc.far = 400;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
-    this.sun.shadow.radius = 6;
-    this.sun.shadow.blurSamples = 16;
     this.scene.add(this.hemi, this.sun, this.root);
 
     // Isometric view: equal angles to all three axes.
@@ -154,7 +152,14 @@ export class DioramaScene {
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
     // Soft contact shadows in corners, alleys and under trees.
-    this.composer = new EffectComposer(this.renderer);
+    // Multisampled, so edges stay crisp through the post passes.
+    this.composer = new EffectComposer(
+      this.renderer,
+      new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        samples: 4,
+      }),
+    );
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
     this.ao.updateGtaoMaterial({
@@ -198,9 +203,10 @@ export class DioramaScene {
   resize(width: number, height: number) {
     if (!width || !height) return;
     this.renderer.setSize(width, height, false);
-    this.composer.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
+    // Full screen resolution (up to 2×), so zoomed-out detail stays sharp.
+    this.composer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.composer.setSize(width, height);
-    const pr = Math.min(1.5, window.devicePixelRatio);
+    const pr = Math.min(2, window.devicePixelRatio);
     this.grade.uniforms.resolution.value.set(width * pr, height * pr);
     this.grade.uniforms.bevel.value = 3 * pr;
     const aspect = width / height;

@@ -337,7 +337,13 @@ void main() {
   // Sun: long bright streaks on the ripple facets plus a broad sheen.
   vec3 h = normalize(sun + v);
   float nh = max(dot(n, h), 0.0);
-  c += sunColor * (pow(nh, 260.0) * 2.2 + pow(nh, 40.0) * 0.18) * max(sun.y, 0.0);
+  // Where ripples get smaller than a pixel, widen the highlight instead of
+  // letting it sparkle into noise (specular anti-aliasing).
+  vec3 dn = fwidth(n);
+  float spread = dot(dn, dn);
+  float shine = 260.0 / (1.0 + 260.0 * spread * 6.0);
+  float glint = pow(nh, shine) * 2.2 * sqrt(shine / 260.0);
+  c += sunColor * (glint + pow(nh, 40.0) * 0.18) * max(sun.y, 0.0);
 
   // Shore: a thin foam line that laps in and out, with a fainter ring behind.
   vec3 sn = noised(vBase / (rippleScale * 0.5) + time * 0.15);
