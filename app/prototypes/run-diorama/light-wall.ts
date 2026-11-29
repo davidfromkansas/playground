@@ -1,10 +1,10 @@
 import * as THREE from "three";
 
 /**
- * A glowing curtain of light standing on the route: bright and hot at the
- * line, fading to nothing as it rises, with soft bands of light drifting up
- * it and a brighter crest where the route is being drawn. Additive and
- * unlit, so it glows over whatever is behind it.
+ * A glowing curtain of light standing on the route, in the route's own
+ * colour and see-through: strongest at the line, fading to nothing as it
+ * rises, with soft bands drifting up it and a brighter crest where the
+ * route is being drawn. Unlit, so it reads as light.
  */
 export class LightWall {
   readonly mesh: THREE.Mesh;
@@ -43,7 +43,6 @@ export class LightWall {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
       uniforms: {
         time: { value: 0 },
         progress: { value: 1 },
@@ -78,9 +77,10 @@ void main() {
     * step(0.55, h(cell + 7.7)) * (1.0 - v);
   // A brighter crest where the route is still being drawn.
   float head = smoothstep(0.03, 0.0, progress - u) * step(progress, 0.999);
-  float glow = rise * col * bands + spark * 0.9 + head * (1.0 - v) * 1.2;
-  vec3 hot = mix(color, vec3(1.0, 0.93, 0.8), pow(1.0 - v, 10.0) * 0.8);
-  gl_FragColor = vec4(hot * glow * 0.9, 1.0);
+  float glow = rise * col * bands + spark * 0.6 + head * (1.0 - v) * 0.6;
+  // The route's own orange, see-through, fading out as it rises.
+  gl_FragColor = vec4(color, clamp(glow * 0.6, 0.0, 0.75));
+  #include <colorspace_fragment>
 }`,
     });
     this.mesh = new THREE.Mesh(geo, this.material);
