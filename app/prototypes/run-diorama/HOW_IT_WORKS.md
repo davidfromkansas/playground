@@ -47,16 +47,34 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 - The scene shows in two steps: ground and route as soon as elevation loads ("Loading the ground"), then streets, buildings and trees when the map data arrives ("Adding streets and buildings"), which can take 10–30 s for a dense city.
 - Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
 
-## Photoreal mode (Google 3D Tiles)
+## Toy city from Google 3D Tiles
 
-When the `GOOGLE_MAP_TILES_KEY` environment variable is set (a Google Maps Platform key with the Map Tiles API enabled), `/api/run-diorama/runs` also returns `tilesKey` and the diorama shows Google Photorealistic 3D Tiles instead of the painted map, OSM buildings and trees (`google-tiles.ts`, using `3d-tiles-renderer`):
-- `ReorientationPlugin` puts the square's centre at the origin; the tiles group is turned 180° so x is east and z south, like the rest of the model.
-- Four clipping planes cut the scan to the square; the soil sides and base stay.
-- The scan's ground is aligned to the route by casting down at ~30 route points and taking a low percentile of the height difference (Google uses ellipsoid heights; the elevation tiles use sea level).
-- Hills are shown at true scale, so the Hill height, Buildings and Trees controls hide.
-- Google's data credits show under the diorama, as their terms require.
-- If the tileset fails (bad key, API off) or nothing loads within 25 s, the page falls back to map models and says so.
-- Draco decoders load from gstatic.com.
+With `GOOGLE_MAP_TILES_KEY` set, Google's scan is the source of truth for
+shapes, and code draws the toy look (fast to render, no photo textures shown).
+The pipeline has separate steps so it can become a batch generator:
+
+1. **Clay preview** (`clay-material.ts`): while map data loads, the scan is
+   shown repainted as matte clay (ground sorted into grass, water, road;
+   buildings keep a brightened version of their own colour).
+2. **Probe** (`google-tiles.ts`, probe mode): once map outlines arrive, the
+   scan moves to a hidden layer and loads for a top-down 1024² view.
+3. **Capture** (`google-samples.ts` `capture`): the scan is rendered from above
+   and the four sides into float targets (height or depth) and colour targets,
+   then read back.
+4. **Measure** (`readBuilding`): per map outline, 10 features: outline, height,
+   stepped tiers (convex hull of the taller samples), roof shape and colour,
+   wall colour (side-view pixels whose depth lands on this footprint), facade
+   type (glass, windows, plain), window spacing, shopfront band, top trim,
+   plus rooftop bumps (housings, water towers).
+5. **Build** (`applyReadings` + `building-geometry.ts`): clean blocks with a
+   glass-window shader, parapets, bands, tiers, rooftop props.
+6. **Dress**: toy streets (dark asphalt, lane lines, sidewalks), round trees
+   and street trees, cars (`traffic.ts`), and live water (`live-water.ts`, a
+   wave solver adapted from jeantimex/threejs-water, MIT, plus Gerstner
+   swells). Lighting is neutral tone-mapped with GTAO contact shadows.
+
+Without map data the clay scan stays. Without a key, buildings come from OSM
+tags alone (below).
 
 ## Buildings (map-model mode)
 
