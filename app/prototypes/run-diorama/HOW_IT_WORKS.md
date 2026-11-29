@@ -66,8 +66,13 @@ The pipeline has separate steps so it can become a batch generator:
    wall colour (side-view pixels whose depth lands on this footprint), facade
    type (glass, windows, plain), window spacing, shopfront band, top trim,
    plus rooftop bumps (housings, water towers).
-5. **Build** (`applyReadings` + `building-geometry.ts`): clean blocks with a
-   glass-window shader, parapets, bands, tiers, rooftop props.
+5. **Build** (`applyReadings` + `building-geometry.ts`): clean blocks with
+   parapets, bands, tiers and rooftop props. Every building gets its own
+   facade design (`facade.ts` `makeLook`): window width, height and placement
+   from how much of its scanned wall is dark glass, glass tint from the colour
+   of that glass, arches on brownstones, plus mullions, sills, floor bands,
+   pilasters and floor height varied per building. The numbers ride on each
+   vertex and a shader draws the pattern, so no two buildings share one.
 6. **Dress**: toy streets (dark asphalt, lane lines, sidewalks), round trees
    and street trees, cars (`traffic.ts`), bridges (`bridges.ts`: decks, towers and cables at the scan's heights), and ocean water (`live-water.ts`: a Phillips spectrum sampled into 28 Gerstner waves, per-pixel normals, Jacobian fold foam, Schlick Fresnel sky reflection and subsurface glow, after Tessendorf via antoniospg and Alex Tardif's water walkthrough). Lighting is neutral tone-mapped with GTAO contact shadows.
 
@@ -120,7 +125,7 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - `map-texture.ts` — paints the top-down map texture and the tree mask.
 - `building-tags.ts` — turns building tags into heights, roof shape and colours.
 - `building-geometry.ts` — walls, roofs and window UVs for all buildings.
-- `facade.ts` — the window/floor texture tile.
+- `facade.ts` — `makeLook`, one building's facade design from its scan.
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-caption.tsx` — UI.

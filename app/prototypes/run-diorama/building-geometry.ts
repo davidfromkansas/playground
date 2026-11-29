@@ -1,10 +1,10 @@
 import { Color, ShapeUtils, Vector2 } from "three";
-import { ringArea } from "./geo";
-import type { Building, Point } from "./types";
+import { hash, ringArea } from "./geo";
+import { makeLook } from "./facade";
+import type { Building, FacadeLook, Point } from "./types";
 
 /** Window grid: one cell per this many meters along a wall and per floor. */
 export const BAY = 3.4;
-export const FLOOR = 3.2;
 /** A UV inside the plain (window-free) margin of the facade texture. */
 const PLAIN: [number, number] = [0.06, 0.06];
 
@@ -21,7 +21,14 @@ export class BuildingMesh {
   normals: number[] = [];
   colors: number[] = [];
   uvs: number[] = [];
+  /** Per vertex: window w, h, sill y, arch. */
+  facadeA: number[] = [];
+  /** Per vertex: mullions, sill, band, pilaster. */
+  facadeB: number[] = [];
+  glass: number[] = [];
   private c = new Color();
+  private look: FacadeLook | null = null;
+  private glassColor = new Color();
 
   private tri(
     a: Vec,
@@ -53,11 +60,21 @@ export class BuildingMesh {
       nz = -nz;
     }
     const pts = [a, b, c];
+    const L = uv[0] === PLAIN ? null : this.look;
+    const g = this.glassColor;
     for (const k of order) {
       this.positions.push(...pts[k]);
       this.normals.push(nx, ny, nz);
       this.colors.push(color.r, color.g, color.b);
       this.uvs.push(...uv[k]);
+      if (L) {
+        this.facadeA.push(L.winW, L.winH, L.winY, L.arch);
+        this.facadeB.push(L.mullions, L.sill, L.band, L.pilaster);
+      } else {
+        this.facadeA.push(0, 0, 0, 0);
+        this.facadeB.push(0, 0, 0, 0);
+      }
+      this.glass.push(g.r, g.g, g.b);
     }
   }
 
@@ -70,6 +87,11 @@ export class BuildingMesh {
     const base = ground + b.minHeight - (b.minHeight > 0 ? 0 : 1.5);
     const top = ground + b.wallTop;
     const pitched = b.roofShape !== "flat" && holes.length === 0;
+    this.look =
+      b.look ??
+      makeLook(hash(b.ring[0][0], b.ring[0][1]), b.wallTop - b.minHeight);
+    this.glassColor.set(this.look.glass);
+    const floorH = this.look.floor;
 
     // Walls, with window UVs measured from the ground so floors line up across parts.
     for (const ring of [outer, ...holes]) {
@@ -80,7 +102,7 @@ export class BuildingMesh {
         const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
         const n: Vec = [q[1] - p[1], 0, -(q[0] - p[0])];
         const uv = (u: number, y: number): [number, number] =>
-          b.windows ? [u / (b.bay ?? BAY), (y - ground) / FLOOR] : PLAIN;
+          b.windows ? [u / (b.bay ?? BAY), (y - ground) / floorH] : PLAIN;
         const p0: Vec = [p[0], base, p[1]],
           q0: Vec = [q[0], base, q[1]];
         const p1: Vec = [p[0], top, p[1]],
@@ -324,7 +346,7 @@ export class BuildingMesh {
       b.roofShape === "pyramidal";
     const windowsUv = (p: Vec): [number, number] =>
       b.windows
-        ? [(p[0] + p[2]) / (b.bay ?? BAY), (p[1] - ground) / FLOOR]
+        ? [(p[0] + p[2]) / (b.bay ?? BAY), (p[1] - ground) / this.look!.floor]
         : PLAIN;
     let prev = local.map((p) => world(p, 0));
     let prevLocal = local;

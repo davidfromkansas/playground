@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { hash, pointInRing, ringArea } from "./geo";
-import type { Building, Point } from "./types";
+import { makeLook } from "./facade";
+import type { Building, FacadeLook, Point } from "./types";
 
 /** Google's scan rendered from above and from the four sides, read back to the CPU. */
 export type Capture = {
@@ -244,7 +245,23 @@ const hex = (c: THREE.Color) => "#" + c.getHexString();
  * Pushes a scanned colour toward a bright toy version of itself: more
  * saturated, lighter, and never muddy.
  */
-function toy([r, g, b]: Rgb, kind: "wall" | "roof" | "glass"): string {
+/** Painted-toy tints that grey walls are given, picked per building. */
+const PASTELS = [
+  "#efe3c8",
+  "#e2c9a0",
+  "#bfd3b0",
+  "#e8c4b8",
+  "#cfd5da",
+  "#c3d9ea",
+  "#f0e0a6",
+  "#d9c6e0",
+];
+
+function toy(
+  [r, g, b]: Rgb,
+  kind: "wall" | "roof" | "glass",
+  seed = 0,
+): string {
   const c = new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
   const hsl = { h: 0, s: 0, l: 0 };
   c.getHSL(hsl, THREE.SRGBColorSpace);
@@ -259,9 +276,24 @@ function toy([r, g, b]: Rgb, kind: "wall" | "roof" | "glass"): string {
     );
   }
   let { h, s, l } = hsl;
+  if (s < 0.08 && kind === "wall") {
+    // Grey walls take one of several painted tints, so neighbours differ,
+    // keeping the scan's lightness.
+    const p = new THREE.Color(PASTELS[Math.floor(seed * PASTELS.length)]);
+    const ph = { h: 0, s: 0, l: 0 };
+    p.getHSL(ph, THREE.SRGBColorSpace);
+    return hex(
+      p.setHSL(
+        ph.h,
+        ph.s,
+        Math.min(0.86, Math.max(0.55, ph.l * 0.6 + (0.25 + l) * 0.4)),
+        THREE.SRGBColorSpace,
+      ),
+    );
+  }
   if (s < 0.08) {
-    // Greys become warm cream or cool stone, like painted toy blocks.
-    s = 0.18;
+    // Grey roofs become warm cream or cool stone.
+    s = 0.14;
     h = l > 0.42 ? 0.1 : 0.6;
   } else if (h < 0.11 || h > 0.94) {
     // Reds and browns (brick, brownstone) get rich and warm.
@@ -283,6 +315,8 @@ export type Reading = {
   wall: string;
   roofColor: string;
   facade: "glass" | "windows" | "plain";
+  /** This building's own facade design (windows, sills, bands, glass). */
+  look: FacadeLook;
   /** Window spacing along the wall, in meters. */
   bay: number;
   /** Street-level shopfront colour, when it differs from the wall. */
@@ -530,7 +564,31 @@ export function readBuilding(
   }
   const bay =
     facade === "glass" ? 2.6 : patchy > 0.09 ? 2.8 : H < 20 ? 3.8 : 3.3;
+  // The building's own facade design, from what its walls look like.
+  const wallHsl = { h: 0, s: 0, l: 0 };
+  if (wall)
+    new THREE.Color()
+      .setRGB(...wall, THREE.SRGBColorSpace)
+      .getHSL(wallHsl, THREE.SRGBColorSpace);
+  const brown =
+    !!wall && (wallHsl.h < 0.11 || wallHsl.h > 0.94) && wallHsl.s > 0.12;
+  let glassShare = 0;
+  let glassRgb: Rgb | null = null;
+  if (lums.length > 3) {
+    const m = lums.reduce((a, v) => a + v, 0) / lums.length;
+    const dark = wallRgb.filter((_, i) => lums[i] < m - 0.08);
+    glassShare = dark.length / lums.length;
+    if (dark.length >= 2) glassRgb = mean(dark);
+  }
+  const look = makeLook(seed + area * 0.001, H, {
+    glassShare,
+    glass: glassRgb,
+    patchy,
+    curtain: facade === "glass",
+    brown,
+  });
   return {
+    look,
     bay,
     shopfront: differs(shop) ? toy(shop!, "wall") : null,
     trim: differs(trim) ? toy(trim!, "roof") : null,
@@ -543,8 +601,8 @@ export function readBuilding(
       facade === "glass"
         ? toy(wall ?? [0.5, 0.6, 0.7], "glass")
         : wall
-          ? toy(wall, "wall")
-          : toy(roofRgb.map((v) => v * 0.8 + 0.15 * seed) as Rgb, "wall"),
+          ? toy(wall, "wall", seed)
+          : toy(roofRgb, "wall", seed),
     roofColor: toy(roofRgb, "roof"),
     facade,
   };
@@ -582,6 +640,7 @@ export function applyReadings(
       roofColor: r.roofColor,
       windows: r.facade !== "plain",
       bay: r.bay,
+      look: r.look,
       bands: [
         ...(r.shopfront && b.minHeight === 0
           ? [{ from: 0, to: 3.6, color: r.shopfront }]
@@ -604,6 +663,7 @@ export function applyReadings(
         roofColor: r.roofColor,
         windows: r.facade !== "plain",
         bay: r.bay,
+        look: r.look,
         bands: r.trim ? [{ from: t.top - 1.2, to: t.top, color: r.trim }] : [],
         part: true,
       });

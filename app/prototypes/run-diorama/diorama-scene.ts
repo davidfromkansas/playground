@@ -10,7 +10,6 @@ import { hash, pointInRing } from "./geo";
 import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
-import { facadeTile } from "./facade";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { Traffic } from "./traffic";
@@ -473,35 +472,106 @@ export class DioramaScene {
     );
     g.setAttribute("normal", new THREE.Float32BufferAttribute(mesh.normals, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(mesh.colors, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(mesh.uvs, 2));
-    const facade = new THREE.CanvasTexture(facadeTile());
-    facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
-    // The tile holds masks, not colours.
-    facade.colorSpace = THREE.NoColorSpace;
-    facade.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const attr = (name: string, data: number[], n: number) =>
+      g.setAttribute(name, new THREE.Float32BufferAttribute(data, n));
+    attr("fuv", mesh.uvs, 2);
+    attr("facadeA", mesh.facadeA, 4);
+    attr("facadeB", mesh.facadeB, 4);
+    attr("glassColor", mesh.glass, 3);
     const material = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: facade,
-      roughness: 0.75,
+      roughness: 0.8,
     });
-    const dark = new THREE.Color(palette.glassDark),
-      light = new THREE.Color(palette.glassLight);
+    material.customProgramCacheKey = () => "facade-v2";
+    // Each building's facade is drawn here from its own numbers (window size,
+    // shape, mullions, sills, bands, pillars, glass tint), one cell per bay
+    // and floor, so no two buildings share a pattern.
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.glassDark = { value: dark };
-      shader.uniforms.glassLight = { value: light };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+attribute vec2 fuv;
+attribute vec4 facadeA, facadeB;
+attribute vec3 glassColor;
+varying vec2 vFuv;
+varying vec4 vFacA, vFacB;
+varying vec3 vGlass;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+vFuv = fuv; vFacA = facadeA; vFacB = facadeB; vGlass = glassColor;`,
+        );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           "#include <common>",
-          "#include <common>\nuniform vec3 glassDark, glassLight;",
+          `#include <common>
+varying vec2 vFuv;
+varying vec4 vFacA, vFacB;
+varying vec3 vGlass;
+float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
+  vec2 d = min(c - lo, hi - c) / max(aa, vec2(1e-4));
+  return clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
+}`,
         )
         .replace(
-          "#include <map_fragment>",
-          /* glsl */ `
-  vec4 fac = texture2D(map, vMapUv);
-  float glassMask = 1.0 - fac.r;
-  // Glass brightens toward the top of each pane, like a sky reflection.
-  vec3 glass = mix(glassDark, glassLight, smoothstep(0.2, 0.8, fract(vMapUv.y)));
-  diffuseColor.rgb = mix(diffuseColor.rgb * fac.g, glass, glassMask);`,
+          "#include <color_fragment>",
+          /* glsl */ `#include <color_fragment>
+  float glassAmt = 0.0;
+  if (vFacA.x > 0.01) {
+    vec3 wallC = diffuseColor.rgb;
+    vec2 cellId = floor(vFuv);
+    vec2 c = fract(vFuv);
+    vec2 aa = fwidth(vFuv);
+    float w = vFacA.x, h = vFacA.y, y0 = vFacA.z;
+    float x0 = 0.5 - w * 0.5, x1 = 0.5 + w * 0.5, y1 = y0 + h;
+    // Window shape: a rectangle, or a round-headed arch.
+    float win = boxMask(c, vec2(x0, y0), vec2(x1, y1), aa);
+    if (vFacA.w > 0.5) {
+      float ry = min(h * 0.35, w * 0.5);
+      float yc = y1 - ry;
+      vec2 e = vec2((c.x - 0.5) / (w * 0.5), (c.y - yc) / ry);
+      float arch = clamp((1.0 - length(e)) * ry / max(aa.y, 1e-4) + 0.5, 0.0, 1.0);
+      win = c.y > yc ? min(win, arch) : win;
+    }
+    float frame = boxMask(c, vec2(x0 - 0.035, y0 - 0.03), vec2(x1 + 0.035, y1 + 0.03), aa);
+    // Mullions split the window into panes; tall windows get a transom.
+    float panes = vFacB.x + 1.0;
+    float px = (c.x - x0) / w * panes;
+    float dm = min(fract(px), 1.0 - fract(px)) * w / panes;
+    float mull = vFacB.x > 0.5 ? 1.0 - smoothstep(0.012, 0.012 + aa.x, dm) : 0.0;
+    float ty = abs(c.y - (y0 + h * 0.72));
+    mull = max(mull, h > 0.5 ? 1.0 - smoothstep(0.012, 0.012 + aa.y, ty) : 0.0);
+    // Glass: tinted per building, lighter toward the top like a sky
+    // reflection, each window a touch different.
+    float rnd = fract(sin(dot(cellId, vec2(12.9898, 78.233))) * 43758.5453);
+    float g = clamp((c.y - y0) / max(h, 1e-3), 0.0, 1.0);
+    vec3 glass = mix(vGlass * 0.55, min(vGlass * 1.5 + 0.12, vec3(1.0)), smoothstep(0.15, 0.95, g));
+    glass *= 0.85 + 0.3 * rnd;
+    float streak = smoothstep(0.05, 0.0, abs(fract((c.x - x0) / w + g * 0.6) - 0.5) - 0.12);
+    glass += 0.06 * streak;
+    vec3 col = wallC;
+    // Pilasters at the bay edges, a band at each floor line, a sill under each window.
+    float edge = 0.5 - abs(c.x - 0.5);
+    col = mix(col, wallC * 1.12, vFacB.w * (1.0 - smoothstep(0.06, 0.06 + aa.x, edge)));
+    col = mix(col, wallC * 0.82, vFacB.z * (1.0 - smoothstep(0.05, 0.05 + aa.y, c.y)));
+    float sill = boxMask(c, vec2(x0 - 0.05, y0 - 0.06), vec2(x1 + 0.05, y0 - 0.01), aa);
+    col = mix(col, min(wallC * 1.25 + 0.05, vec3(1.0)), sill * vFacB.y);
+    col = mix(col, wallC * 0.7, frame * (1.0 - win));
+    vec3 pane = mix(glass, wallC * 0.75, mull);
+    col = mix(col, pane, win);
+    // Far away the pattern shrinks below a pixel: fade to its average.
+    float far = smoothstep(0.3, 0.7, max(aa.x, aa.y));
+    vec3 avg = mix(wallC * 0.95, vGlass, w * h * 0.75);
+    diffuseColor.rgb = mix(col, avg, far);
+    glassAmt = win * (1.0 - mull) * (1.0 - far);
+  }`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `#include <roughnessmap_fragment>
+  roughnessFactor = mix(roughnessFactor, 0.2, glassAmt);`,
         );
     };
     const result = new THREE.Mesh(g, material);

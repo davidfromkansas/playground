@@ -86,10 +86,35 @@ export type Building = {
   windows: boolean;
   /** An outline that has separate parts; hidden when its parts are drawn. */
   part: boolean;
+  /** This building's own facade design, drawn procedurally (see facade.ts). */
+  look?: FacadeLook;
   /** Window spacing along the wall in meters (default BAY). */
   bay?: number;
   /** Coloured stripes wrapped around the walls, such as a shopfront or cornice. */
   bands?: { from: number; to: number; color: string }[];
+};
+
+/**
+ * One building's facade, as numbers a shader draws from. Sizes are fractions
+ * of a window cell (one bay wide, one floor tall).
+ */
+export type FacadeLook = {
+  /** Window width and height, and sill height, as fractions of the cell. */
+  winW: number;
+  winH: number;
+  winY: number;
+  /** 0 square-headed, 1 round-arched. */
+  arch: number;
+  /** Vertical glazing bars per window (0–3). */
+  mullions: number;
+  /** Strength of sills/lintels, floor bands and pilasters between bays (0–1). */
+  sill: number;
+  band: number;
+  pilaster: number;
+  /** Glass colour (sRGB hex). */
+  glass: string;
+  /** Floor height in meters. */
+  floor: number;
 };
 
 export type MapFeatures = {
