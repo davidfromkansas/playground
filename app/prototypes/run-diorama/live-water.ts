@@ -209,6 +209,9 @@ export class LiveWater {
           value: Array.from({ length: WAVES }, () => new THREE.Vector2()),
         },
         timeScale: { value: Math.sqrt(f.size / 60) * 0.55 },
+        // Total swell height: the surface rides this far up so its troughs
+        // never dip below the ground and let the flat map show through.
+        lift: { value: 0 },
         wind: { value: new THREE.Vector2(0.86, 0.5) },
         calm: { value: 0.5 },
         deep: { value: col("#0c3d5e") },
@@ -226,6 +229,8 @@ uniform vec4 waveA[WAVES]; // dir.x, dir.y, k, amp
 uniform vec2 waveB[WAVES]; // omega, phase
 uniform float timeScale;
 uniform float time;
+uniform float lift;
+uniform sampler2D tMask;
 uniform mat4 reflectMatrix;
 varying vec2 vUv;
 varying vec3 vWorld;
@@ -245,8 +250,12 @@ void main() {
     // A light pull toward the crests rounds the troughs without sharp peaks.
     d.xz -= 0.35 * a.xy * a.w * cos(th);
   }
+  // Swells die down toward the shore, where the water is shallow.
+  float open = smoothstep(0.0, 0.6, texture2D(tMask, uv).g);
+  d *= open;
   vHeight = d.y;
   p += d;
+  p.y += lift * open;
   vReflect = reflectMatrix * vec4(p, 1.0);
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
@@ -331,7 +340,7 @@ void main() {
     vec4 scene = texture2D(tReflect, ruv);
     refl = mix(sky, scene.rgb, scene.a * 0.8);
   }
-  float mirror = clamp(0.1 + fresnel * 1.5, 0.0, 0.6);
+  float mirror = clamp(0.08 + fresnel * 1.2, 0.0, 0.45);
   vec3 c = mix(body, refl, mirror);
 
   // Sun: long bright streaks on the ripple facets plus a broad sheen.
@@ -342,7 +351,7 @@ void main() {
   vec3 dn = fwidth(n);
   float spread = dot(dn, dn);
   float shine = 260.0 / (1.0 + 260.0 * spread * 6.0);
-  float glint = pow(nh, shine) * 2.2 * sqrt(shine / 260.0);
+  float glint = pow(nh, shine) * 2.2 * (shine / 260.0);
   c += sunColor * (glint + pow(nh, 40.0) * 0.18) * max(sun.y, 0.0);
 
   // Shore: a thin foam line that laps in and out, with a fainter ring behind.
@@ -372,6 +381,10 @@ void main() {
       (u.waveA.value as THREE.Vector4[])[i].set(w.dir[0], w.dir[1], w.k, w.amp);
       (u.waveB.value as THREE.Vector2[])[i].set(w.omega, w.phase);
     });
+    u.lift.value = swells(this.size, wind, strength).reduce(
+      (s, w) => s + w.amp,
+      0,
+    );
   }
 
   /** Points the glint at the scene's sun. */
