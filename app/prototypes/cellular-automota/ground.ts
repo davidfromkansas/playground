@@ -52,85 +52,16 @@ function wobble(t: number, line: number) {
 const at = (r: () => number, lo: number, hi: number) =>
   lo + Math.floor(r() * (hi - lo + 1));
 
-/**
- * Bare dirt: soft lumps (light top, shaded underside) and a few specks.
- * Some squares also get a stone, a weed or a twig, so no pattern repeats.
- */
+/** Lawn under the 3D grass blades: green with lighter and darker flecks. */
 function untilledTile(seed: number) {
   const r = rng(seed);
-  const img = tile(P.dirt);
-  for (let k = 0; k < 6; k++) {
-    const x = at(r, 0, 14);
-    const y = at(r, 0, 14);
-    put(img, x, y, P.dirtLight);
-    if (r() < 0.6) put(img, x + 1, y, P.dirtLight);
-    put(img, x, y + 1, P.dirtDark);
-    put(img, x + 1, y + 1, P.dirtDark);
-  }
-  for (let k = 0; k < 5; k++) put(img, at(r, 0, 15), at(r, 0, 15), P.dirtSpeck);
-  const roll = r();
-  if (roll < 0.16) {
-    // A small round stone with a highlight and a soft outline.
-    const x = at(r, 3, 10);
-    const y = at(r, 3, 10);
-    const w = r() < 0.5 ? 3 : 2;
-    for (let dx = 0; dx < w; dx++) {
-      put(img, x + dx, y - 1, P.pebbleShade);
-      put(img, x + dx, y, dx === 0 ? P.pebbleLight : P.pebble);
-      put(img, x + dx, y + 1, P.pebble);
-      put(img, x + dx, y + 2, P.pebbleShade);
+  const img = tile(P.lawn);
+  for (let y = 0; y < PX; y++)
+    for (let x = 0; x < PX; x++) {
+      const n = r();
+      if (n < 0.14) put(img, x, y, P.lawnLight);
+      else if (n < 0.3) put(img, x, y, P.lawnDark);
     }
-    put(img, x - 1, y, P.pebbleShade);
-    put(img, x - 1, y + 1, P.pebbleShade);
-    put(img, x + w, y, P.pebbleShade);
-    put(img, x + w, y + 1, P.pebbleShade);
-    for (let dx = 0; dx < w; dx++) put(img, x + dx, y + 3, P.dirtDark);
-  } else if (roll < 0.36) {
-    // A leafy weed: blades fanning out from a dark base.
-    const x = at(r, 4, 10);
-    const y = at(r, 6, 11);
-    const blades: [number, number, number][] = [
-      [0, 0, P.tuftDark],
-      [1, 0, P.tuftDark],
-      [2, 0, P.tuftDark],
-      [3, 0, P.tuftDark],
-      [-1, -1, P.tuft],
-      [0, -1, P.tuftLight],
-      [1, -1, P.tuft],
-      [2, -1, P.tuft],
-      [3, -1, P.tuftLight],
-      [4, -1, P.tuft],
-      [1, -2, P.tuftLight],
-      [2, -2, P.tuft],
-      [-1, -2, P.tuftLight],
-      [4, -2, P.tuftLight],
-      [2, -3, P.tuftLight],
-      [0, 1, P.dirtDark],
-      [1, 1, P.dirtDark],
-      [2, 1, P.dirtDark],
-      [3, 1, P.dirtDark],
-    ];
-    for (const [dx, dy, c] of blades) put(img, x + dx, y + dy, c);
-  } else if (roll < 0.44) {
-    // A fallen twig.
-    const x = at(r, 3, 9);
-    const y = at(r, 4, 11);
-    for (let k = 0; k < 4; k++) {
-      put(img, x + k, y - (k >> 1), P.twig);
-      put(img, x + k, y - (k >> 1) + 1, P.dirtDark);
-    }
-  } else if (roll < 0.62) {
-    // A short tuft of grass.
-    const x = at(r, 3, 11);
-    const y = at(r, 4, 12);
-    put(img, x, y, P.tuft);
-    put(img, x + 1, y - 1, P.tuftLight);
-    put(img, x + 2, y, P.tuft);
-    put(img, x + 1, y, P.tuftDark);
-    put(img, x, y + 1, P.dirtDark);
-    put(img, x + 1, y + 1, P.dirtDark);
-    put(img, x + 2, y + 1, P.dirtDark);
-  }
   return img;
 }
 
@@ -151,9 +82,9 @@ function tilledTile(seed: number) {
 }
 
 /**
- * Pixel-art ground on one flat plane: light untilled dirt everywhere, dark
+ * Pixel-art ground on one flat plane: green lawn everywhere, dark
  * tilled soil under flowers. Touching tilled plots merge into one bed (the
- * dark rim is only drawn on sides facing bare dirt).
+ * dark rim is only drawn on sides facing the lawn).
  */
 export class PixelGround {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshLambertMaterial>;
@@ -236,7 +167,7 @@ export class PixelGround {
               img,
               x,
               y,
-              h < 0.08 ? P.dirtDark : h < 0.14 ? P.dirtLight : P.dirt,
+              h < 0.14 ? P.lawnLight : h < 0.3 ? P.lawnDark : P.lawn,
             );
         } else if (soil < 1) put(img, x, y, P.rim);
         else if (soil < 2) put(img, x, y, P.furrow);

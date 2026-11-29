@@ -59,25 +59,19 @@ export function isSettings(value: unknown): value is Settings {
 }
 /** Pixel-art ground colours (sRGB hex), used by ground.ts. */
 export const pixelGround = {
-  dirt: 0xd9ac70,
-  dirtLight: 0xe6bf88,
-  dirtDark: 0xc49662,
-  dirtSpeck: 0xb08552,
-  pebble: 0xbfae94,
-  pebbleLight: 0xdcccb0,
-  pebbleShade: 0x927f64,
-  tuft: 0x6aa43c,
-  tuftDark: 0x4f8a2e,
-  tuftLight: 0x8cc455,
+  lawn: 0x427a29,
+  lawnLight: 0x4f8a31,
+  lawnDark: 0x386b22,
   soil: 0x6e4a2c,
   soilSpeck: 0x654227,
   furrow: 0x5a3a21,
   ridge: 0x7a5534,
   rim: 0x3e2614,
-  twig: 0x8a6237,
 } as const;
 /** Scene palette. WebGL materials need literal colors, so they live here. */
 export const scene = {
+  /** Swaying 3D grass blades on squares without flowers. */
+  blade: [0x7cc447, 0x8fd055, 0x6ab83d, 0xa2d860, 0x5ea935],
   wilt: 0x8a6a3c,
   grid: {
     dark: { color: 0x5ff6ff, strength: 0.425 },

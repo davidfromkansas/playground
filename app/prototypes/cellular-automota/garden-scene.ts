@@ -3,6 +3,7 @@ import { Board } from "./life";
 import { buildFlowers, SPECIES_COUNT } from "./species";
 import { flowerMaterials } from "./flower-material";
 import { PixelGround } from "./ground";
+import { bladeGeometry, windMaterial } from "./grass";
 import { gridLines } from "./grid-lines";
 import { distanceField } from "./pulse-field";
 import { scene as palette } from "./data";
@@ -35,6 +36,13 @@ export class GardenScene {
   /** Pixel-art dirt: light untilled ground, dark tilled beds under flowers. */
   private bed?: PixelGround;
   private tilledNow = new Uint8Array(1);
+  /** Swaying 3D grass on squares without flowers; hidden on tilled squares. */
+  private blades?: THREE.InstancedMesh;
+  private bladeShape = bladeGeometry();
+  private wind = windMaterial();
+  private perCell = 24;
+  private bladeMatrices = new Float32Array(0);
+  private bladesOff = new Uint8Array(1);
   private grid?: ReturnType<typeof gridLines>;
   private dark = true;
   private pulseAt = -1e9;
@@ -216,6 +224,25 @@ export class GardenScene {
     );
     this.tilledNow = new Uint8Array(n);
     this.scene.add(this.bed.mesh);
+    if (this.blades) {
+      this.scene.remove(this.blades);
+      this.blades.dispose();
+    }
+    this.perCell = Math.max(10, Math.min(48, Math.round(36000 / n)));
+    this.blades = new THREE.InstancedMesh(
+      this.bladeShape,
+      this.wind.material,
+      n * this.perCell,
+    );
+    this.blades.instanceColor = new THREE.InstancedBufferAttribute(
+      new Float32Array(n * this.perCell * 3),
+      3,
+    );
+    this.blades.receiveShadow = true;
+    this.blades.frustumCulled = false;
+    this.scene.add(this.blades);
+    this.bladesOff = new Uint8Array(n);
+    this.layoutGrass();
     // One instanced mesh per species, each able to hold every cell.
     this.plants = this.flowers.map((f) => {
       const { material, depth } = this.flowerMat.make(f.top);
@@ -268,6 +295,58 @@ export class GardenScene {
       (i % cols) - cols / 2 + 0.5,
       (Math.floor(i / cols) - rows / 2 + 0.5) * DEPTH,
     ];
+  }
+
+  private layoutGrass() {
+    const blades = this.blades!;
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const n = this.board.cols * this.board.rows;
+    for (let i = 0; i < n; i++) {
+      const [x, z] = this.center(i);
+      for (let b = 0; b < this.perCell; b++) {
+        const k = i * this.perCell + b;
+        const h = 0.24 + hash(k, 31) * 0.2;
+        const lean = (hash(k, 32) - 0.5) * 0.5;
+        m.makeRotationY(hash(k, 33) * Math.PI * 2)
+          .multiply(new THREE.Matrix4().makeRotationX(lean))
+          .scale(new THREE.Vector3(1, h, 1))
+          .setPosition(
+            x + (hash(k, 34) - 0.5) * 0.96,
+            0,
+            z + (hash(k, 35) - 0.5) * DEPTH * 0.96,
+          );
+        blades.setMatrixAt(k, m);
+        c.setHex(
+          palette.blade[Math.floor(hash(k, 36) * palette.blade.length)],
+        ).multiplyScalar(0.9 + hash(k, 37) * 0.2);
+        blades.setColorAt(k, c);
+      }
+    }
+    this.bladeMatrices = (blades.instanceMatrix.array as Float32Array).slice();
+    blades.instanceMatrix.needsUpdate = true;
+    blades.instanceColor!.needsUpdate = true;
+  }
+
+  /** Hides the grass on tilled squares and brings it back when they turn to lawn. */
+  private updateGrass(tilled: Uint8Array) {
+    const blades = this.blades;
+    if (!blades) return;
+    const arr = blades.instanceMatrix.array as Float32Array;
+    const span = this.perCell * 16;
+    let changed = false;
+    for (let i = 0; i < tilled.length; i++) {
+      if (tilled[i] === this.bladesOff[i]) continue;
+      this.bladesOff[i] = tilled[i];
+      changed = true;
+      if (tilled[i]) arr.fill(0, i * span, (i + 1) * span);
+      else
+        arr.set(
+          this.bladeMatrices.subarray(i * span, (i + 1) * span),
+          i * span,
+        );
+    }
+    if (changed) blades.instanceMatrix.needsUpdate = true;
   }
 
   randomize() {
@@ -398,6 +477,8 @@ export class GardenScene {
     }
     this.flowerMat.uniforms.uTime.value = now / 1000;
     this.flowerMat.uniforms.uAmp.value = this.reduced ? 0 : 1;
+    this.wind.uniforms.uTime.value = now / 1000;
+    this.wind.uniforms.uAmp.value = this.reduced ? 0 : 1;
     if (this.reduced && !this.dirty) return;
     this.dirty = false;
     // Growth is long enough to watch; it keeps going across generations.
@@ -464,6 +545,7 @@ export class GardenScene {
       anim[n * 4 + 3] = hash(i, 9);
     }
     this.bed?.update(want);
+    this.updateGrass(want);
     meshes.forEach((m, k) => {
       m.count = counts[k];
       m.instanceMatrix.needsUpdate = true;
@@ -474,6 +556,9 @@ export class GardenScene {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.bed?.dispose();
+    this.blades?.dispose();
+    this.bladeShape.dispose();
+    this.wind.material.dispose();
     for (const m of this.plants) {
       (m.material as THREE.Material).dispose();
       m.customDepthMaterial?.dispose();
