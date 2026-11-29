@@ -79,6 +79,17 @@ export class DioramaScene {
   onCredits: (text: string) => void = () => {};
   /** Called when photoreal tiles can't load, so the page can fall back. */
   onTilesFailed: () => void = () => {};
+  /**
+   * Called once per build when the model looks finished: straight away for
+   * map models, or after Google's scan has first shaped the toy buildings.
+   */
+  onSettled: () => void = () => {};
+  private settled = false;
+  private settle() {
+    if (this.settled) return;
+    this.settled = true;
+    this.onSettled();
+  }
   private opts: Options = {
     buildings: true,
     trees: true,
@@ -274,6 +285,7 @@ export class DioramaScene {
   /** Rebuilds the whole model for a run's cutout. */
   build(data: SceneData, relief: number, tilesKey?: string) {
     this.clear();
+    this.settled = false;
     const { frame: f, terrain: t, features } = data;
     const half = f.size / 2;
     const y = (x: number, z: number) => (heightAt(t, f, x, z) - t.min) * relief;
@@ -332,6 +344,7 @@ export class DioramaScene {
             "Google 3D tiles failed to load; falling back to map models.",
           );
           this.onTilesFailed();
+          this.settle();
         },
       });
       this.root.add(this.google.group);
@@ -377,6 +390,7 @@ export class DioramaScene {
     }
     this.routeMeshes(data.route, f.size, y);
     this.setOptions(this.opts);
+    if (!toy) this.settle();
   }
 
   /** Rebuilds the toy buildings from what Google's scan shows. */
@@ -418,6 +432,7 @@ export class DioramaScene {
     this.rooftopGroup.visible = visible;
     this.root.add(this.rooftopGroup);
     this.dirty = true;
+    this.settle();
   }
 
   /** Roof clutter where the scan shows it: boxy housings and water towers. */

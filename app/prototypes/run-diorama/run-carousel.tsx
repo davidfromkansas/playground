@@ -7,7 +7,7 @@ import { decodePolyline } from "./geo";
 import type { Run } from "./types";
 
 /** The route as an SVG path that fits a 100 × 64 box, keeping its shape. */
-function routePath(polyline: string) {
+export function routePath(polyline: string) {
   const pts = decodePolyline(polyline);
   if (pts.length < 2) return "";
   const lat0 = pts[0][0];

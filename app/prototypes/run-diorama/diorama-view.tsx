@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { DioramaScene } from "./diorama-scene";
+import { DioramaLoader } from "./diorama-loader";
 import { forget, sceneFor } from "./scene-data";
 import { decodePolyline } from "./geo";
 import { skyFor, type Sky } from "./sky";
@@ -37,6 +37,10 @@ export function DioramaView({
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [sky, setSky] = useState<Sky | null>(null);
+  /** The model looks finished (Google's scan has shaped it, if used). */
+  const [settled, setSettled] = useState(false);
+  /** Gave up waiting for the finishing touches; show what there is. */
+  const [patience, setPatience] = useState(false);
   const { padding, relief, buildings, trees, spin, animate } = settings;
 
   useEffect(() => {
@@ -51,6 +55,7 @@ export function DioramaView({
     scene.current = s;
     s.onCredits = setCredits;
     s.onTilesFailed = () => failed.current();
+    s.onSettled = () => setSettled(true);
     const fit = () => s.resize(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
@@ -65,6 +70,8 @@ export function DioramaView({
   useEffect(() => {
     let live = true;
     setStatus({ state: "loading" });
+    setSettled(false);
+    setPatience(false);
     setCredits("");
     if (tilesKey === undefined) return;
     // Wait briefly so dragging the size slider doesn't fire a request per step.
@@ -86,6 +93,8 @@ export function DioramaView({
         job.full
           .then((data) => {
             if (!live) return;
+            // The toy city waits for Google's scan to shape it.
+            setSettled(false);
             scene.current?.build(data, 1, tilesKey);
             setStatus({ state: "ready" });
           })
@@ -146,9 +155,20 @@ export function DioramaView({
     };
   }, [run]);
 
+
+  const done = status.state === "ready" || status.state === "partial";
+  const revealed = status.state === "error" || (done && (settled || patience));
+  // Don't hold the model back forever if a finishing step stalls.
+  useEffect(() => {
+    if (revealed) return;
+    const t = setTimeout(() => setPatience(true), done ? 12_000 : 60_000);
+    return () => clearTimeout(t);
+  }, [revealed, done]);
+  const step = status.state === "loading" ? 0 : done ? 2 : 1;
+  // Options apply to each new build; the route starts drawing on reveal.
   useEffect(
     () => scene.current?.setOptions({ buildings, trees, spin, animate }),
-    [buildings, trees, spin, animate, status],
+    [buildings, trees, spin, animate, status, revealed],
   );
 
   function retry() {
@@ -160,7 +180,7 @@ export function DioramaView({
     <>
       <figure
         data-thumbnail
-        aria-busy={status.state === "loading" || status.state === "details"}
+        aria-busy={!revealed}
         className="relative m-0 aspect-square overflow-hidden rounded-xl border border-border bg-muted sm:aspect-[5/4]"
       >
         {!webgl && (
@@ -172,15 +192,17 @@ export function DioramaView({
           ref={canvas}
           role="img"
           aria-label={`3D model of the area around ${run.name}. Drag to turn it, pinch or scroll to zoom.`}
-          className="absolute inset-0 size-full touch-none cursor-grab active:cursor-grabbing"
+          className={`absolute inset-0 size-full touch-none cursor-grab transition-[opacity,transform] duration-1000 ease-out active:cursor-grabbing ${
+            revealed ? "scale-100 opacity-100" : "scale-95 opacity-0"
+          }`}
         />
-        {(status.state === "loading" || status.state === "details") && (
+        {webgl && status.state !== "error" && (
+          <DioramaLoader run={run} step={step} visible={!revealed} />
+        )}
+        {revealed && !done && status.state !== "error" && (
           <div className="absolute inset-x-0 top-3 flex justify-center">
-            <span className="flex items-center gap-2 rounded-full bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-sm">
-              <Spinner />{" "}
-              {status.state === "loading"
-                ? "Loading the ground"
-                : "Adding streets and buildings"}
+            <span className="rounded-full bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-sm">
+              Still adding streets and buildings…
             </span>
           </div>
         )}

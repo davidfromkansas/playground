@@ -130,6 +130,10 @@ three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @m
 
 RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
 
+## Loading state
+
+The half-built model never shows. `diorama-loader.tsx` covers the canvas with the run's own route tracing itself (an SVG of the polyline with an animated dash), the run name, the current step ("Shaping the ground", "Adding streets and buildings", "Sculpting the buildings") and three step dots. `DioramaScene.onSettled` fires once per build when the model looks finished: straight away for map models, or after Google's scan first shapes the toy buildings (or the tiles fail). The view reveals the canvas (fade and slight scale-up, 1 s) when the full data is in and the scene has settled; the route then starts drawing. If a finishing step stalls it reveals anyway after 12 s (or 60 s with no map data, with a small "Still adding streets and buildings…" pill).
+
 ## Error Handling
 
 - Elevation failure: the ground is flat.
@@ -162,6 +166,7 @@ RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of r
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `diorama-loader.tsx` — the cover shown while the diorama builds.
 - `clay-look.ts` — the claymation surface finish applied to every lit material.
 - `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-carousel.tsx` — UI.
