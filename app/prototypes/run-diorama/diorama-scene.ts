@@ -164,6 +164,12 @@ export class DioramaScene {
         height: t.min,
         halfWorld: WORLD / 2,
         probes,
+        clay: {
+          scale: WORLD / f.size,
+          rootY: this.root.position.y,
+          terrain: t,
+          size: f.size,
+        },
         onChange: () => (this.dirty = true),
         onCredits: (text) => this.onCredits(text),
         onFail: () => {

@@ -6,6 +6,7 @@ import {
   ReorientationPlugin,
 } from "3d-tiles-renderer/plugins";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { ClayPainter, type ClayFrame } from "./clay-material";
 
 const DRACO = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
 
@@ -19,6 +20,8 @@ type Options = {
   halfWorld: number;
   /** Points (local meters) on the route with their diorama heights, for alignment. */
   probes: THREE.Vector3[];
+  /** How the diorama is scaled and where its ground lies, for the clay paint. */
+  clay: ClayFrame;
   onChange: () => void;
   onCredits: (text: string) => void;
   /** The root tileset failed: usually a missing, wrong or restricted key. */
@@ -26,7 +29,7 @@ type Options = {
 };
 
 /**
- * Google Photorealistic 3D Tiles, positioned in the diorama's local frame
+ * Google Photorealistic 3D Tiles repainted as clay, positioned in the diorama's local frame
  * (x east, z south, meters), clipped to the square, and nudged vertically so
  * the scanned ground meets the route.
  */
@@ -39,6 +42,7 @@ export class GoogleCity {
   private aligned = 0;
   private loadedAny = false;
   private failTimer?: ReturnType<typeof setTimeout>;
+  private painter: ClayPainter;
 
   constructor(
     private camera: THREE.Camera,
@@ -53,6 +57,7 @@ export class GoogleCity {
       new THREE.Plane(new THREE.Vector3(0, 0, -1), h),
     ];
     renderer.localClippingEnabled = true;
+    this.painter = new ClayPainter(opts.clay);
     let failed = false;
     const fail = () => {
       if (failed || this.loadedAny) return;
@@ -75,23 +80,16 @@ export class GoogleCity {
         recenter: true,
       }),
     );
-    tiles.errorTarget = 6;
+    // The library measures orthographic pixels in scene units but tile error
+    // in meters, so the target is converted to keep about 6 screen pixels.
+    tiles.errorTarget = 6 / opts.clay.scale;
     tiles.setCamera(camera);
     tiles.setResolutionFromRenderer(camera, renderer);
     tiles.addEventListener(
       "load-model",
       ({ scene }: { scene: THREE.Object3D }) => {
         this.loadedAny = true;
-        scene.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.material) return;
-          for (const m of Array.isArray(mesh.material)
-            ? mesh.material
-            : [mesh.material]) {
-            m.clippingPlanes = this.planes;
-            m.side = THREE.FrontSide;
-          }
-        });
+        this.painter.paint(scene, this.planes);
       },
     );
     tiles.addEventListener("needs-render", opts.onChange);
@@ -155,6 +153,7 @@ export class GoogleCity {
     clearTimeout(this.failTimer);
     this.tiles.dispose();
     this.draco.dispose();
+    this.painter.dispose();
     this.group.removeFromParent();
   }
 }
