@@ -79,7 +79,7 @@ void main() {
   float head = (1.0 - smoothstep(0.0, 0.03, progress - u)) * step(progress, 0.999);
   float glow = rise * col * bands + spark * 0.6 + head * (1.0 - v) * 0.6;
   // The route's own orange, see-through, fading out as it rises.
-  gl_FragColor = vec4(color, clamp(glow * 0.6, 0.0, 0.75));
+  gl_FragColor = vec4(color, clamp(glow * 0.85, 0.0, 0.8));
   #include <colorspace_fragment>
 }`,
     });
