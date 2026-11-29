@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import posthog from "posthog-js";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 export default function Login() {
@@ -17,6 +18,9 @@ export default function Login() {
         body: JSON.stringify({ password }),
       });
       if (!res.ok) throw Error((await res.json()).error);
+      // One owner signs in here; tell their sessions apart from visitors'.
+      if (posthog.__loaded)
+        posthog.identify("playground-owner", { role: "owner" });
       const target = new URL(
         new URLSearchParams(location.search).get("next") || "/",
         location.origin,

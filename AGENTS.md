@@ -66,6 +66,17 @@ Call models only from server routes and keep credentials server-side. Include ex
 
 Wrap every localStorage read and write in try/catch. Load saved state on mount, validate the shape, and use per-prototype versioned keys. Preserve an in-memory fallback.
 
+## Analytics and monitoring (PostHog)
+
+PostHog is set up once in the shared foundation, so every prototype already gets page views, autocapture, web analytics, heatmaps, dead and rage clicks, web vitals, session replay (typing visible, passwords masked, canvas recorded), surveys, and client and server error tracking. Every event carries `prototype` (the slug) and `surface` (`public`, `private`, `login` or `other`). Do not initialize PostHog again or add another analytics tool.
+
+- Only the live site sends data. The token is set for Vercel Production only, and `posthogEnabledInBrowser()` in `lib/posthog-config.ts` also skips loopback hosts. Never add the token to preview, development or local env files.
+- Capture each prototype's few meaningful actions with `posthog.capture("<slug>_<action>", { ...properties })` from `posthog-js`, in snake_case, past tense, such as `fish-flock_school_spawned`. Skip actions autocapture already records, such as plain clicks.
+- Use feature flags for variants worth comparing: create the flag in PostHog, then read it with `useFeatureFlagEnabled` or `useFeatureFlagVariantKey` from `@posthog/react`. Prefix flag keys with the slug. Treat a missing flag as the default experience.
+- Capture handled errors with `posthog.captureException(error)` in client catch blocks and every `error.tsx`, and with `getPostHogServer()?.captureException(error)` from `lib/posthog-server.ts` in server code.
+- Trace every model call with PostHog LLM analytics: install `@posthog/ai` the first time a prototype calls a model, wrap the provider client with it using `getPostHogServer()`, and pass `posthogProperties: { prototype: "<slug>" }`. Document this in HOW_IT_WORKS.md under AI Usage.
+- Never put secrets, passwords or tokens in event properties.
+
 ## Images and workflow
 
 - Cards use static light and dark images switched with CSS. Keep the missing-image fallback. Never embed prototype iframes in the gallery.
