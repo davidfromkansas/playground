@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { hash, pointInRing } from "./geo";
 import { palette } from "./data";
-import type { Point, SceneData } from "./types";
+import type { Building, Point, SceneData } from "./types";
+import { BuildingMesh } from "./building-geometry";
+import { facadeTile } from "./facade";
 
 /** The model is built in meters, then scaled so the square is this many units wide. */
 const WORLD = 100;
@@ -79,6 +80,7 @@ export class DioramaScene {
     this.camera.far = 1000;
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enablePan = false;
+    this.controls.zoomToCursor = true;
     this.controls.enableDamping = !this.reduced;
     this.controls.minPolarAngle = 0.35;
     this.controls.maxPolarAngle = 1.3;
@@ -237,56 +239,36 @@ export class DioramaScene {
     return group;
   }
 
-  private buildings(
-    list: { ring: Point[]; height: number }[],
-    y: (x: number, z: number) => number,
-  ) {
-    const geoms: THREE.BufferGeometry[] = [];
-    const roof = new THREE.Color(),
-      wall = new THREE.Color();
+  private buildings(list: Building[], y: (x: number, z: number) => number) {
+    if (!list.length) return undefined;
+    const mesh = new BuildingMesh();
     for (const b of list.slice(0, MAX_BUILDINGS)) {
-      let lo = Infinity,
-        hi = -Infinity;
-      for (const [x, z] of b.ring) {
-        const g = y(x, z);
-        lo = Math.min(lo, g);
-        hi = Math.max(hi, g);
-      }
-      const shape = new THREE.Shape(
-        b.ring.map(([x, z]) => new THREE.Vector2(x, -z)),
-      );
-      const depth = hi - lo + 1 + b.height * PROP_SCALE;
-      const g = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        bevelEnabled: false,
-      });
-      g.rotateX(-Math.PI / 2);
-      g.translate(0, lo - 1, 0);
-      const seed = hash(b.ring[0][0], b.ring[0][1]);
-      roof.set(pick(palette.roof, seed));
-      wall.set(pick(palette.wall, hash(seed * 13, 7)));
-      const normals = g.attributes.normal;
-      const col = new Float32Array(normals.count * 3);
-      for (let k = 0; k < normals.count; k++) {
-        const cc = normals.getY(k) > 0.5 ? roof : wall;
-        col.set([cc.r, cc.g, cc.b], k * 3);
-      }
-      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      geoms.push(g);
+      let lo = Infinity;
+      for (const [x, z] of b.ring) lo = Math.min(lo, y(x, z));
+      mesh.add(b, lo);
     }
-    if (!geoms.length) return undefined;
-    const merged = mergeGeometries(geoms);
-    geoms.forEach((g) => g.dispose());
-    const mesh = new THREE.Mesh(
-      merged,
+    const g = new THREE.BufferGeometry();
+    g.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(mesh.positions, 3),
+    );
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(mesh.normals, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(mesh.colors, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(mesh.uvs, 2));
+    const facade = new THREE.CanvasTexture(facadeTile());
+    facade.wrapS = facade.wrapT = THREE.RepeatWrapping;
+    facade.colorSpace = THREE.SRGBColorSpace;
+    facade.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const result = new THREE.Mesh(
+      g,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
+        map: facade,
         roughness: 0.85,
-        flatShading: true,
       }),
     );
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
+    result.castShadow = result.receiveShadow = true;
+    return result;
   }
 
   private trees(

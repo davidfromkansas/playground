@@ -49,7 +49,40 @@ export type Road = {
   kind: "road" | "path" | "rail";
   line: Point[];
 };
-export type Building = { ring: Point[]; height: number };
+export type RoofShape =
+  | "flat"
+  | "gabled"
+  | "hipped"
+  | "pyramidal"
+  | "dome"
+  | "onion"
+  | "round"
+  | "skillion"
+  | "gambrel"
+  | "mansard";
+
+/**
+ * One building or building part, following OpenStreetMap's Simple 3D
+ * Buildings tags. Heights are meters above the ground.
+ */
+export type Building = {
+  ring: Point[];
+  holes: Point[][];
+  /** Top of the walls. */
+  wallTop: number;
+  /** Bottom of the walls (above ground for upper parts of a tower). */
+  minHeight: number;
+  roofShape: RoofShape;
+  roofHeight: number;
+  /** True when the ridge runs across the long side (roof:orientation=across). */
+  across: boolean;
+  wallColor: string;
+  roofColor: string;
+  /** Draw window rows on the walls. */
+  windows: boolean;
+  /** An outline that has separate parts; hidden when its parts are drawn. */
+  part: boolean;
+};
 
 export type MapFeatures = {
   areas: Area[];

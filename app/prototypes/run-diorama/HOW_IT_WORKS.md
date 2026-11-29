@@ -28,7 +28,8 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
                                v
              DioramaScene (three.js, orthographic iso camera)
              height-field top draped with a painted 2048px map,
-             soil-strata sides, extruded buildings, instanced trees,
+             soil-strata sides, buildings (walls + windows + roofs),
+             instanced trees,
              route tube + runner, start/finish flags
 ```
 
@@ -36,7 +37,7 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 
 - `page.tsx` owns `Settings` (run, surroundings %, hill height, layer toggles) and saves them to localStorage under `playground:run-diorama:v1`.
 - `DioramaView` creates the scene once, then rebuilds the model when the run, surroundings or hill height change (debounced 350 ms). Layer toggles, turntable and route drawing change visibility only.
-- Drag to orbit, scroll or pinch to zoom. Panning is off so the model stays centred.
+- Drag to orbit, scroll or pinch to zoom toward the cursor. Panning is off so the model stays centred.
 - Desktop shows the control panel beside the diorama; at 720px and below it becomes a bottom sheet. Randomize picks a run and slider values; Reset restores defaults.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
@@ -45,6 +46,17 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
   - `POST` to public Overpass servers (overpass-api.de, maps.mail.ru, overpass.kumi.systems, overpass.private.coffee), form field `data` = Overpass QL for the square's bounding box, `out geom`. Free servers are often overloaded (instant 502s or requests that hang), so they are raced: the next server starts when one fails or every 6 s, each request is abandoned after 45 s, and the first good answer cancels the rest.
 - The scene shows in two steps: ground and route as soon as elevation loads ("Loading the ground"), then streets, buildings and trees when the map data arrives ("Adding streets and buildings"), which can take 10–30 s for a dense city.
 - Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
+
+## Buildings
+
+Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep their real silhouettes:
+
+- `height`, `min_height`, `building:levels`, `building:min_level` set wall height; towers mapped as `building:part`s stack at their real heights, and an outline with parts is hidden in favour of its parts.
+- `roof:shape` (flat, gabled, hipped, pyramidal/cone, dome, onion, round, skillion, gambrel, mansard), `roof:height`, `roof:levels` and `roof:orientation` shape the roof. Untagged houses get a hipped roof, other buildings a flat one.
+- `building:colour` / `roof:colour` (hex or CSS names) win; otherwise `building:material` / `roof:material` pick a realistic colour, then a brick/brownstone/render palette.
+- Courtyards (multipolygon inner rings) stay open.
+- Walls carry a repeating window-and-floor texture: one cell per 3.4 m bay and 3.2 m floor, measured from the ground so floors line up across parts.
+- Pitched roofs are lofted from the footprint toward a ridge, point or ring in a frame aligned with the longest wall (`building-geometry.ts`). All buildings merge into one mesh.
 
 ## AI Usage
 
@@ -79,6 +91,9 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - `osm.ts` — Overpass query and parsing into clipped local features.
 - `scene-data.ts` — loads and caches SceneData per run and size.
 - `map-texture.ts` — paints the top-down map texture and the tree mask.
+- `building-tags.ts` — turns building tags into heights, roof shape and colours.
+- `building-geometry.ts` — walls, roofs and window UVs for all buildings.
+- `facade.ts` — the window/floor texture tile.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-caption.tsx` — UI.
 - `metadata.json` — gallery entry.

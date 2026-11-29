@@ -7,7 +7,8 @@ import type {
   MapFeatures,
   Point,
 } from "./types";
-import { clipRing, hash, project, ringArea } from "./geo";
+import { clipRing, pointInRing, project, ringArea } from "./geo";
+import { buildingSpec } from "./building-tags";
 
 /**
  * Public Overpass servers. All allow browser requests. Free servers are often
@@ -29,6 +30,7 @@ export function overpassQuery(f: Frame) {
   return `[out:json][timeout:40];
 (
   way["building"]${b};
+  way["building:part"]${b};
   way["highway"]${b};
   way["railway"~"^(rail|light_rail|tram)$"]${b};
   way["waterway"~"^(river|stream|canal)$"]${b};
@@ -40,6 +42,7 @@ export function overpassQuery(f: Frame) {
   relation["type"="multipolygon"]["landuse"]${b};
   relation["type"="multipolygon"]["leisure"]${b};
   relation["type"="multipolygon"]["building"]${b};
+  relation["type"="multipolygon"]["building:part"]${b};
   node["natural"="tree"]${b};
 );
 out geom qt;`;
@@ -208,34 +211,6 @@ export function joinRings(parts: LatLng[][]): LatLng[][] {
   return rings;
 }
 
-function buildingHeight(t: Tags, seed: number) {
-  const h = parseFloat(t.height || "");
-  if (h > 0) return Math.min(h, 400);
-  const levels = parseFloat(t["building:levels"] || "");
-  if (levels > 0) return Math.min(levels * 3.2 + 1, 400);
-  const small = [
-    "house",
-    "detached",
-    "garage",
-    "garages",
-    "shed",
-    "hut",
-    "roof",
-    "carport",
-    "bungalow",
-    "terrace",
-    "semidetached_house",
-  ];
-  if (small.includes(t.building)) return 5 + seed * 3;
-  if (
-    t.building === "apartments" ||
-    t.building === "commercial" ||
-    t.building === "office"
-  )
-    return 12 + seed * 10;
-  return 7 + seed * 5;
-}
-
 /** Turns an Overpass response into features in local meters, clipped to the square. */
 export function parseFeatures(
   json: { elements?: Element[] },
@@ -249,22 +224,35 @@ export function parseFeatures(
     trees: [],
     waterways: [],
   };
+  const outlines: Building[] = [],
+    parts: Building[] = [];
   const toLocal = (g: Geom): Point[] =>
     g.map((p) => project(f, [p.lat, p.lon]));
-  const addRing = (ring: Point[], t: Tags) => {
+  const open = (ring: Point[]) => {
     if (ring.length > 1) {
       const a = ring[0],
         b = ring[ring.length - 1];
-      if (a[0] === b[0] && a[1] === b[1]) ring = ring.slice(0, -1);
+      if (a[0] === b[0] && a[1] === b[1]) return ring.slice(0, -1);
     }
+    return ring;
+  };
+  const addRing = (raw: Point[], t: Tags, rawHoles: Point[][] = []) => {
+    const ring = open(raw);
     if (ring.length < 3) return;
     const clipped = clipRing(ring, half);
     if (clipped.length < 3) return;
-    if (t.building && t.building !== "no") {
-      const [cx, cz] = clipped[0];
-      out.buildings.push({
+    const isPart = !!t["building:part"] && t["building:part"] !== "no";
+    if ((t.building && t.building !== "no") || isPart) {
+      const area = Math.abs(ringArea(clipped));
+      if (area < 4) return;
+      const holes = rawHoles
+        .map((h) => clipRing(open(h), half))
+        .filter((h) => h.length >= 3 && Math.abs(ringArea(h)) > 2);
+      (isPart ? parts : outlines).push({
         ring: clipped,
-        height: buildingHeight(t, hash(cx, cz)),
+        holes,
+        part: isPart,
+        ...buildingSpec(t, clipped, area),
       } satisfies Building);
       return;
     }
@@ -298,19 +286,44 @@ export function parseFeatures(
         addRing(line, t);
       }
     } else if (el.type === "relation" && el.members) {
-      const outers = el.members
-        .filter((m) => m.type === "way" && m.role !== "inner" && m.geometry)
-        .map((m) => m.geometry!.map((p) => [p.lat, p.lon] as LatLng));
-      for (const ring of joinRings(outers))
+      const list = el.members;
+      const members = (inner: boolean) =>
+        joinRings(
+          list
+            .filter(
+              (m) =>
+                m.type === "way" &&
+                (m.role === "inner") === inner &&
+                m.geometry,
+            )
+            .map((m) => m.geometry!.map((p) => [p.lat, p.lon] as LatLng)),
+        ).map((r) => r.map((p) => project(f, p)));
+      const inners = members(true);
+      for (const ring of members(false))
         addRing(
-          ring.map((p) => project(f, p)),
+          ring,
           t,
+          inners.filter((h) => pointInRing(h[0], ring)),
         );
     }
   }
+  // An outline with separate parts is drawn through its parts instead.
+  const covered = (b: Building) =>
+    parts.some((p) => pointInRing(centroid(p.ring), b.ring));
+  out.buildings = [...outlines.filter((b) => !covered(b)), ...parts];
   // Large areas first so small ones draw on top of them.
   out.areas.sort(
     (a, b) => Math.abs(ringArea(b.ring)) - Math.abs(ringArea(a.ring)),
   );
   return out;
+}
+
+function centroid(ring: Point[]): Point {
+  let x = 0,
+    z = 0;
+  for (const p of ring) {
+    x += p[0];
+    z += p[1];
+  }
+  return [x / ring.length, z / ring.length];
 }
