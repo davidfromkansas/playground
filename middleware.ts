@@ -12,6 +12,7 @@ export async function middleware(req: NextRequest) {
       : new NextResponse(null, { status: 404 });
   }
   if (
+    path.startsWith("/ingest/") ||
     path.startsWith("/p/") ||
     path === "/login" ||
     path === "/api/auth" ||

@@ -13,6 +13,8 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@hookform/resolvers": "^7.0.7",
+    "@posthog/next": "^0.11.1",
+    "@posthog/react": "^1.11.3",
     "@shadcn/react": "^0.3.1",
     "@tailwindcss/postcss": "^4.3.5",
     "class-variance-authority": "^0.7.1",
@@ -25,6 +27,8 @@
     "lucide-react": "^1.76.0",
     "next": "^15.5.29",
     "next-themes": "^0.4.6",
+    "posthog-js": "^1.455.4",
+    "posthog-node": "^5.74.0",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-day-picker": "^10.0.2",
