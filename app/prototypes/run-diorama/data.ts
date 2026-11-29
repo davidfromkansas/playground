@@ -76,8 +76,6 @@ export const palette = {
   industrial: "#cfc9bd",
   paving: "#cdc8be",
   water: "#3fa6e0",
-  waterLight: "#7fd0f5",
-  waterSky: "#e6f6ff",
   road: "#5d636c",
   curb: "#e4e0d6",
   roadLine: "#ffffff",

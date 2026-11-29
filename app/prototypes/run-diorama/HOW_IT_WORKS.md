@@ -69,9 +69,7 @@ The pipeline has separate steps so it can become a batch generator:
 5. **Build** (`applyReadings` + `building-geometry.ts`): clean blocks with a
    glass-window shader, parapets, bands, tiers, rooftop props.
 6. **Dress**: toy streets (dark asphalt, lane lines, sidewalks), round trees
-   and street trees, cars (`traffic.ts`), and live water (`live-water.ts`, a
-   wave solver adapted from jeantimex/threejs-water, MIT, plus Gerstner
-   swells). Lighting is neutral tone-mapped with GTAO contact shadows.
+   and street trees, cars (`traffic.ts`), bridges (`bridges.ts`: decks, towers and cables at the scan's heights), and ocean water (`live-water.ts`: a Phillips spectrum sampled into 28 Gerstner waves, per-pixel normals, Jacobian fold foam, Schlick Fresnel sky reflection and subsurface glow, after Tessendorf via antoniospg and Alex Tardif's water walkthrough). Lighting is neutral tone-mapped with GTAO contact shadows.
 
 Without map data the clay scan stays. Without a key, buildings come from OSM
 tags alone (below).

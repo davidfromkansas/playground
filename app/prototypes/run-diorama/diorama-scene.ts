@@ -748,7 +748,7 @@ export class DioramaScene {
     this.controls.update();
     this.google?.update();
     if (this.water && !this.reduced) {
-      this.water.update(this.renderer, now);
+      this.water.update(now);
       this.dirty = true;
     }
     if (this.traffic && !this.reduced) {
