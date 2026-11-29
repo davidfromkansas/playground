@@ -217,7 +217,7 @@ export class DioramaScene {
       this.toy = { features, y };
       const wet = waterMask(f, features);
       if (wet) {
-        this.water = new LiveWater(f, t, wet, y);
+        this.water = new LiveWater(f, wet, y);
         this.root.add(this.water.mesh);
       }
       this.buildingsMesh = this.buildings(features.buildings, y);
