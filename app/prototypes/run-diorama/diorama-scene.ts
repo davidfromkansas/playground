@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { hash, pointInRing } from "./geo";
@@ -9,6 +13,7 @@ import { BuildingMesh } from "./building-geometry";
 import { facadeTile } from "./facade";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
+import { Traffic } from "./traffic";
 import {
   applyReadings,
   readBuilding,
@@ -41,7 +46,9 @@ export class DioramaScene {
   private camera = new THREE.OrthographicCamera();
   private controls: OrbitControls;
   private root = new THREE.Group();
-  private sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  private sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  private composer: EffectComposer;
+  private ao: GTAOPass;
   private buildingsMesh?: THREE.Object3D;
   private treesGroup?: THREE.Group;
   private tube?: THREE.Mesh<THREE.TubeGeometry>;
@@ -50,6 +57,7 @@ export class DioramaScene {
   private google?: GoogleCity;
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
+  private traffic?: Traffic;
   /** What the toy buildings were built from, to rebuild them from Google's scan. */
   private toy?: {
     features: NonNullable<SceneData["features"]>;
@@ -79,9 +87,13 @@ export class DioramaScene {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Filmic but colour-true, so the toy palette keeps its hues.
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x5d6b4a, 1.5);
+    // Cool sky fill and a green bounce from the ground, against a warm sun.
+    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x8a9a6a, 1.25);
     this.sun.position.set(-70, 120, 45);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -96,8 +108,12 @@ export class DioramaScene {
 
     // Isometric view: equal angles to all three axes.
     this.camera.position.set(200, 163, 200);
-    this.camera.near = -1000;
-    this.camera.far = 1000;
+    // Positive near/far so the ambient-occlusion pass can read depth.
+    this.camera.position.setLength(900);
+    this.camera.near = 1;
+    this.camera.far = 2400;
+    // Start a little closer than the whole block so the detail reads.
+    this.camera.zoom = 1.2;
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enablePan = false;
     this.controls.zoomToCursor = true;
@@ -108,12 +124,28 @@ export class DioramaScene {
     this.controls.maxZoom = 6;
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
+    // Soft contact shadows in corners, alleys and under trees.
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
+    this.ao.updateGtaoMaterial({
+      radius: 0.9,
+      distanceExponent: 1.5,
+      thickness: 1.5,
+      scale: 1.1,
+      samples: 12,
+    });
+    this.ao.blendIntensity = 0.9;
+    this.composer.addPass(this.ao);
+    this.composer.addPass(new OutputPass());
     this.frame = requestAnimationFrame(this.loop);
   }
 
   resize(width: number, height: number) {
     if (!width || !height) return;
     this.renderer.setSize(width, height, false);
+    this.composer.setPixelRatio(Math.min(1.5, window.devicePixelRatio));
+    this.composer.setSize(width, height);
     const aspect = width / height;
     const halfH = Math.max(50, 74 / aspect);
     Object.assign(this.camera, {
@@ -215,6 +247,8 @@ export class DioramaScene {
 
     if (features && (!tilesKey || toy)) {
       this.toy = { features, y };
+      this.traffic = new Traffic(features.roads, y, f.size);
+      this.root.add(this.traffic.mesh);
       const wet = waterMask(f, features);
       if (wet) {
         this.water = new LiveWater(f, wet, y);
@@ -482,6 +516,38 @@ export class DioramaScene {
         spots.push({ p, conifer: false });
     // Larger cutouts get bigger, sparser trees so they still read as trees.
     const grow = Math.max(1, f.size / 1200);
+    // Street trees line the sidewalks of smaller streets.
+    for (const r of features.roads) {
+      if (r.kind !== "road" || r.width > 9 || spots.length > MAX_TREES / 2)
+        continue;
+      const gap = 17 * grow,
+        off = r.width / 2 + 3.2;
+      let carry = gap / 2,
+        side = 1;
+      for (let i = 1; i < r.line.length; i++) {
+        const [ax, az] = r.line[i - 1],
+          [bx, bz] = r.line[i];
+        const len = Math.hypot(bx - ax, bz - az);
+        if (!len) continue;
+        const ux = (bx - ax) / len,
+          uz = (bz - az) / len;
+        for (let d = carry; d < len; d += gap) {
+          side = -side;
+          const p: Point = [
+            ax + ux * d - uz * off * side,
+            az + uz * d + ux * off * side,
+          ];
+          if (
+            Math.abs(p[0]) < half &&
+            Math.abs(p[1]) < half &&
+            !blocked(mask, data, f, p)
+          )
+            spots.push({ p, conifer: false });
+        }
+        carry = (carry - len) % gap;
+        if (carry < 0) carry += gap;
+      }
+    }
     const spacing = {
       forest: 11,
       park: 26,
@@ -674,8 +740,12 @@ export class DioramaScene {
     this.frame = requestAnimationFrame(this.loop);
     this.controls.update();
     this.google?.update();
-    if (this.water) {
+    if (this.water && !this.reduced) {
       this.water.update(this.renderer, now);
+      this.dirty = true;
+    }
+    if (this.traffic && !this.reduced) {
+      this.traffic.update(now);
       this.dirty = true;
     }
     const animating = this.opts.animate && !this.reduced && !!this.tube;
@@ -702,13 +772,16 @@ export class DioramaScene {
     )
       return;
     this.dirty = false;
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   };
 
   private clear() {
     this.google?.dispose();
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
+    if (this.traffic) this.root.remove(this.traffic.mesh);
+    this.traffic?.dispose();
+    this.traffic = undefined;
     this.water?.dispose();
     this.water = undefined;
     for (const child of [...this.root.children]) {
@@ -742,6 +815,8 @@ export class DioramaScene {
     cancelAnimationFrame(this.frame);
     this.clear();
     this.controls.dispose();
+    this.ao.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }

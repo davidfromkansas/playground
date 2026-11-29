@@ -259,15 +259,18 @@ function toy([r, g, b]: Rgb, kind: "wall" | "roof" | "glass"): string {
     );
   }
   let { h, s, l } = hsl;
-  if (s < 0.1) {
+  if (s < 0.08) {
     // Greys become warm cream or cool stone, like painted toy blocks.
-    s = 0.16;
-    h = l > 0.45 ? 0.1 : 0.58;
-  } else s = Math.min(0.78, s * 1.8 + 0.1);
+    s = 0.18;
+    h = l > 0.42 ? 0.1 : 0.6;
+  } else if (h < 0.11 || h > 0.94) {
+    // Reds and browns (brick, brownstone) get rich and warm.
+    s = Math.min(0.68, s * 2.2 + 0.15);
+  } else s = Math.min(0.8, s * 2.4 + 0.12);
   l =
     kind === "roof"
-      ? Math.min(0.86, Math.max(0.55, 0.3 + l * 0.8))
-      : Math.min(0.85, Math.max(0.45, 0.22 + l * 0.9));
+      ? Math.min(0.86, Math.max(0.58, 0.32 + l * 0.8))
+      : Math.min(0.84, Math.max(0.42, 0.18 + l * 1.0));
   return hex(c.setHSL(h, s, l, THREE.SRGBColorSpace));
 }
 

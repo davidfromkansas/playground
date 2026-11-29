@@ -212,7 +212,7 @@ void main() {
   vWaveNormal = normalize(cross(tz, tx));
   vCrest = offset.y / (L * 0.22 / 6.2831853 + 0.001);
   p += offset;
-  p.y += h * amp * 6.0;
+  p.y += h * amp * 3.0;
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -229,7 +229,7 @@ void main() {
   float m = texture2D(tMask, vUv).r;
   if (m < 0.35) discard;
   vec4 info = texture2D(tSim, vec2(vUv.x, 1.0 - vUv.y));
-  vec2 slope = info.ba * 5.0;
+  vec2 slope = info.ba * 2.0;
   vec3 n = normalize(vWaveNormal + vec3(slope.x, 0.0, slope.y));
   vec3 view = normalize(cameraPosition - vWorld);
   float fres = pow(1.0 - max(dot(n, view), 0.0), 3.0);
@@ -267,13 +267,13 @@ void main() {
     const prevAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     // Rain: a few drops a second at random spots; land ones are masked away.
-    if (this.frame++ % 3 === 0) {
+    if (this.frame++ % 6 === 0) {
       (this.drop.uniforms.center.value as THREE.Vector2).set(
         Math.random(),
         Math.random(),
       );
       this.drop.uniforms.radius.value = 0.008 + Math.random() * 0.012;
-      this.drop.uniforms.strength.value = (Math.random() - 0.5) * 0.06;
+      this.drop.uniforms.strength.value = (Math.random() - 0.5) * 0.025;
       this.pass(renderer, this.drop);
     }
     this.pass(renderer, this.step);

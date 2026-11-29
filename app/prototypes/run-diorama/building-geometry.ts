@@ -9,6 +9,7 @@ export const FLOOR = 3.2;
 const PLAIN: [number, number] = [0.06, 0.06];
 
 type Vec = [number, number, number];
+const WHITE = new Color(1, 1, 1);
 
 /**
  * Accumulates triangles for many buildings into flat arrays, ready for one
@@ -125,9 +126,90 @@ export class BuildingMesh {
 
     if (!pitched) {
       this.cap(outer, holes, () => top, roof);
+      if (!b.part || b.minHeight > 0) this.parapet(outer, top, wall);
       return;
     }
     this.roof(outer, b, top, wall, roof, ground);
+  }
+
+  /**
+   * A low rim around a flat roof, the detail that makes a box read as a
+   * building: an outer face, a top strip and an inner face, inset toward the
+   * centre.
+   */
+  private parapet(outer: Point[], top: number, wall: Color) {
+    if (Math.abs(ringArea(outer)) < 40) return;
+    const rim = this.c.copy(wall).lerp(WHITE, 0.35).clone();
+    let cx = 0,
+      cz = 0;
+    for (const [x, z] of outer) {
+      cx += x;
+      cz += z;
+    }
+    cx /= outer.length;
+    cz /= outer.length;
+    const inset = outer.map(([x, z]): Point => {
+      const l = Math.hypot(x - cx, z - cz) || 1;
+      const d = Math.min(0.5, l * 0.15);
+      return [x - ((x - cx) / l) * d, z - ((z - cz) / l) * d];
+    });
+    const h = top + 0.9;
+    for (let i = 0; i < outer.length; i++) {
+      const j = (i + 1) % outer.length;
+      const [p, q] = [outer[i], outer[j]],
+        [pi, qi] = [inset[i], inset[j]];
+      const out: Vec = [q[1] - p[1], 0, -(q[0] - p[0])];
+      const inn: Vec = [-out[0], 0, -out[2]];
+      const flat: [number, number][] = [PLAIN, PLAIN, PLAIN];
+      this.tri(
+        [p[0], top, p[1]],
+        [q[0], top, q[1]],
+        [q[0], h, q[1]],
+        out,
+        rim,
+        flat,
+      );
+      this.tri(
+        [p[0], top, p[1]],
+        [q[0], h, q[1]],
+        [p[0], h, p[1]],
+        out,
+        rim,
+        flat,
+      );
+      this.tri(
+        [p[0], h, p[1]],
+        [q[0], h, q[1]],
+        [qi[0], h, qi[1]],
+        [0, 1, 0],
+        rim,
+        flat,
+      );
+      this.tri(
+        [p[0], h, p[1]],
+        [qi[0], h, qi[1]],
+        [pi[0], h, pi[1]],
+        [0, 1, 0],
+        rim,
+        flat,
+      );
+      this.tri(
+        [pi[0], top, pi[1]],
+        [qi[0], top, qi[1]],
+        [qi[0], h, qi[1]],
+        inn,
+        rim,
+        flat,
+      );
+      this.tri(
+        [pi[0], top, pi[1]],
+        [qi[0], h, qi[1]],
+        [pi[0], h, pi[1]],
+        inn,
+        rim,
+        flat,
+      );
+    }
   }
 
   /** Flat (or sloped, via `height`) top surface, triangulated with holes. */
