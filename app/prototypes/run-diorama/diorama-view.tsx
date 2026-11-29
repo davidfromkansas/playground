@@ -9,7 +9,9 @@ import type { Run, Settings } from "./types";
 
 type Status =
   | { state: "loading" }
-  | { state: "ready"; warnings: string[] }
+  | { state: "details" }
+  | { state: "ready" }
+  | { state: "partial"; message: string }
   | { state: "error"; message: string };
 
 export function DioramaView({
@@ -52,15 +54,35 @@ export function DioramaView({
     setStatus({ state: "loading" });
     // Wait briefly so dragging the size slider doesn't fire a request per step.
     const timer = setTimeout(() => {
-      sceneFor(run, padding)
+      const job = sceneFor(run, padding);
+      job.base
         .then((data) => {
           if (!live) return;
           scene.current?.build(data, relief);
-          setStatus({ state: "ready", warnings: data.warnings });
+          setStatus((s) => (s.state === "ready" ? s : { state: "details" }));
         })
         .catch(
           (e: Error) =>
             live && setStatus({ state: "error", message: e.message }),
+        );
+      job.full
+        .then((data) => {
+          if (!live) return;
+          scene.current?.build(data, relief);
+          setStatus({ state: "ready" });
+        })
+        .catch(
+          () =>
+            live &&
+            setStatus((s) =>
+              s.state === "error"
+                ? s
+                : {
+                    state: "partial",
+                    message:
+                      "Streets and buildings couldn't load: the free map servers are busy.",
+                  },
+            ),
         );
     }, 350);
     return () => {
@@ -83,7 +105,7 @@ export function DioramaView({
     <>
       <figure
         data-thumbnail
-        aria-busy={status.state === "loading"}
+        aria-busy={status.state === "loading" || status.state === "details"}
         className="relative m-0 aspect-square overflow-hidden rounded-xl border border-border bg-muted sm:aspect-[5/4]"
       >
         {!webgl && (
@@ -97,10 +119,13 @@ export function DioramaView({
           aria-label={`3D model of the area around ${run.name}. Drag to turn it, pinch or scroll to zoom.`}
           className="absolute inset-0 size-full touch-none cursor-grab active:cursor-grabbing"
         />
-        {status.state === "loading" && (
+        {(status.state === "loading" || status.state === "details") && (
           <div className="absolute inset-x-0 top-3 flex justify-center">
             <span className="flex items-center gap-2 rounded-full bg-card px-3 py-1.5 text-sm text-muted-foreground shadow-sm">
-              <Spinner /> Loading the map
+              <Spinner />{" "}
+              {status.state === "loading"
+                ? "Loading the ground"
+                : "Adding streets and buildings"}
             </span>
           </div>
         )}
@@ -115,9 +140,9 @@ export function DioramaView({
           </div>
         )}
       </figure>
-      {status.state === "ready" && status.warnings.length > 0 && (
+      {status.state === "partial" && (
         <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
-          <span>{status.warnings.join(" ")}</span>
+          <span>{status.message}</span>
           <Button
             size="sm"
             variant="outline"

@@ -9,12 +9,20 @@ import type {
 } from "./types";
 import { clipRing, hash, project, ringArea } from "./geo";
 
-/** Public Overpass servers, tried in order. All allow browser requests. */
+/**
+ * Public Overpass servers. All allow browser requests. Free servers are often
+ * overloaded: some answer 502 at once, others hang, so they are raced.
+ */
 export const OVERPASS = [
   "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
 ];
+/** A server that hasn't answered by then is given up on. */
+const REQUEST_MS = 45_000;
+/** Another server joins the race this often while none has answered. */
+const STAGGER_MS = 6_000;
 
 export function overpassQuery(f: Frame) {
   const b = `(${f.south},${f.west},${f.north},${f.east})`;
@@ -37,23 +45,49 @@ export function overpassQuery(f: Frame) {
 out geom qt;`;
 }
 
-export async function loadFeatures(f: Frame, signal?: AbortSignal) {
-  let last: unknown;
-  for (const url of OVERPASS) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        body: new URLSearchParams({ data: overpassQuery(f) }),
-        signal,
-      });
-      if (!res.ok) throw new Error(`Overpass ${res.status}`);
-      return parseFeatures(await res.json(), f);
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      last = e;
-    }
-  }
-  throw last;
+/**
+ * Asks the servers in a staggered race: the next one starts when one fails or
+ * every few seconds, and the first good answer wins and cancels the rest.
+ */
+export function loadFeatures(f: Frame): Promise<MapFeatures> {
+  const body = new URLSearchParams({ data: overpassQuery(f) });
+  const controllers: AbortController[] = [];
+  let next = 0,
+    failed = 0,
+    settled = false;
+  return new Promise((resolve, reject) => {
+    const tick = setInterval(() => launch(), STAGGER_MS);
+    const finish = () => {
+      settled = true;
+      clearInterval(tick);
+      controllers.forEach((c) => c.abort());
+    };
+    const launch = () => {
+      if (settled || next >= OVERPASS.length) return;
+      const url = OVERPASS[next++];
+      const c = new AbortController();
+      controllers.push(c);
+      const timer = setTimeout(() => c.abort(), REQUEST_MS);
+      fetch(url, { method: "POST", body, signal: c.signal })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`Overpass ${res.status}`);
+          const json = await res.json();
+          if (!Array.isArray(json.elements)) throw new Error("Bad answer");
+          if (settled) return;
+          finish();
+          resolve(parseFeatures(json, f));
+        })
+        .catch(() => {
+          if (settled) return;
+          if (++failed === OVERPASS.length) {
+            finish();
+            reject(new Error("Map servers are busy."));
+          } else launch();
+        })
+        .finally(() => clearTimeout(timer));
+    };
+    launch();
+  });
 }
 
 type Tags = Record<string, string>;

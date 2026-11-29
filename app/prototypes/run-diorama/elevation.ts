@@ -111,7 +111,12 @@ export function heightAt(t: Terrain, f: Frame, x: number, z: number) {
 }
 
 /** Levels the ground under each lake or pond to its lowest point, so water lies flat. */
-export function flattenWater(t: Terrain, f: Frame, rings: Point[][]) {
+export function flattenWater(
+  source: Terrain,
+  f: Frame,
+  rings: Point[][],
+): Terrain {
+  const t = { ...source, heights: source.heights.slice() };
   for (const ring of rings) {
     const inside: number[] = [];
     let low = Infinity,
@@ -131,4 +136,5 @@ export function flattenWater(t: Terrain, f: Frame, rings: Point[][]) {
     if (high - low > 12) continue;
     for (const k of inside) t.heights[k] = low;
   }
+  return t;
 }

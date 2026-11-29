@@ -42,7 +42,8 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
 - The browser also calls two public services:
   - `GET https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` — RGB-encoded elevation, decoded as `r*256 + g + b/256 − 32768` meters.
-  - `POST https://overpass-api.de/api/interpreter` (with two mirror fallbacks), form field `data` = Overpass QL for the square's bounding box, `out geom`.
+  - `POST` to public Overpass servers (overpass-api.de, maps.mail.ru, overpass.kumi.systems, overpass.private.coffee), form field `data` = Overpass QL for the square's bounding box, `out geom`. Free servers are often overloaded (instant 502s or requests that hang), so they are raced: the next server starts when one fails or every 6 s, each request is abandoned after 45 s, and the first good answer cancels the rest.
+- The scene shows in two steps: ground and route as soon as elevation loads ("Loading the ground"), then streets, buildings and trees when the map data arrives ("Adding streets and buildings"), which can take 10–30 s for a dense city.
 - Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
 
 ## AI Usage
@@ -59,8 +60,8 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 
 ## Error Handling
 
-- Elevation failure: the ground is flat and a notice with Retry appears.
-- Overpass failure on all mirrors: the terrain and route still render, with a notice and Retry. Failed results are not cached.
+- Elevation failure: the ground is flat.
+- Overpass failure on every server: the terrain and route stay, with a notice and Retry. Failed results are not cached.
 - A run without GPS points shows an error with Try again.
 - No WebGL: a text message replaces the canvas.
 - If the run list can't load, the sample run stays.
