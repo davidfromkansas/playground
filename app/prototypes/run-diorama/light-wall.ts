@@ -1,0 +1,95 @@
+import * as THREE from "three";
+
+/**
+ * A glowing curtain of light standing on the route: bright and hot at the
+ * line, fading to nothing as it rises, with soft bands of light drifting up
+ * it and a brighter crest where the route is being drawn. Additive and
+ * unlit, so it glows over whatever is behind it.
+ */
+export class LightWall {
+  readonly mesh: THREE.Mesh;
+  private material: THREE.ShaderMaterial;
+
+  constructor(
+    curve: THREE.Curve<THREE.Vector3>,
+    samples: number,
+    height: number,
+    color: string,
+    /** How far below the line the wall starts, so it meets the tube. */
+    sink: number,
+  ) {
+    const n = Math.max(2, samples);
+    const pts = curve.getSpacedPoints(n - 1);
+    const pos = new Float32Array(n * 2 * 3);
+    const uv = new Float32Array(n * 2 * 2);
+    pts.forEach((p, i) => {
+      pos.set([p.x, p.y - sink, p.z, p.x, p.y + height, p.z], i * 6);
+      const u = i / (n - 1);
+      uv.set([u, 0, u, 1], i * 4);
+    });
+    const index: number[] = [];
+    for (let i = 0; i < n - 1; i++) {
+      const a = i * 2;
+      index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(index);
+    geo.computeBoundingSphere();
+    // The route's length in the same units, so bands keep a steady size.
+    const length = curve.getLength();
+    this.material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        time: { value: 0 },
+        progress: { value: 1 },
+        color: { value: new THREE.Color(color) },
+        aspect: { value: length / height },
+      },
+      vertexShader: /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+      fragmentShader: /* glsl */ `
+uniform float time, progress, aspect;
+uniform vec3 color;
+varying vec2 vUv;
+float h(float x) { return fract(sin(x * 91.7) * 43758.5); }
+void main() {
+  float u = vUv.x, v = vUv.y;
+  if (u > progress) discard;
+  // Fade with height, a touch softer at the very bottom where it meets the line.
+  float rise = pow(1.0 - v, 2.2) * smoothstep(0.0, 0.04, v + 0.02);
+  // Bands of light drifting upward, broken into soft columns along the route.
+  float along = u * aspect;
+  float col = 0.65 + 0.35 * sin(along * 0.9 + time * 0.7 + sin(along * 0.23) * 2.0);
+  float bands = 0.75 + 0.25 * sin((v * 6.0 - time * 0.9) * 6.2831 + along * 0.15);
+  // Sparks rising up the wall.
+  float cell = floor(along * 1.5);
+  float sx = fract(along * 1.5);
+  float sy = fract(h(cell) - time * (0.25 + 0.3 * h(cell + 3.1)));
+  float spark = smoothstep(0.12, 0.0, abs(sx - 0.5)) * smoothstep(0.06, 0.0, abs(v - sy))
+    * step(0.55, h(cell + 7.7)) * (1.0 - v);
+  // A brighter crest where the route is still being drawn.
+  float head = smoothstep(0.03, 0.0, progress - u) * step(progress, 0.999);
+  float glow = rise * col * bands + spark * 0.9 + head * (1.0 - v) * 1.2;
+  vec3 hot = mix(color, vec3(1.0, 0.93, 0.8), pow(1.0 - v, 10.0) * 0.8);
+  gl_FragColor = vec4(hot * glow * 0.9, 1.0);
+}`,
+    });
+    this.mesh = new THREE.Mesh(geo, this.material);
+    this.mesh.renderOrder = 2;
+  }
+
+  /** Time (ms) and how much of the route is drawn (0–1). */
+  update(now: number, progress: number) {
+    this.material.uniforms.time.value = now / 1000;
+    this.material.uniforms.progress.value = progress;
+  }
+}

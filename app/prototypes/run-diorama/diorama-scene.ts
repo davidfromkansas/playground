@@ -13,6 +13,7 @@ import { BuildingMesh } from "./building-geometry";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { pierMesh } from "./piers";
+import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
 import { WeatherFx } from "./weather-fx";
@@ -61,6 +62,7 @@ export class DioramaScene {
   private tube?: THREE.Mesh<THREE.TubeGeometry>;
   private curve?: THREE.Curve<THREE.Vector3>;
   private runner?: THREE.Mesh;
+  private wall?: LightWall;
   private google?: GoogleCity;
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
@@ -894,7 +896,15 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     };
     const first = pts[0],
       last = pts[pts.length - 1];
-    this.root.add(tube, this.runner, pin(first, palette.start));
+    // A wall of light rising from the route.
+    this.wall = new LightWall(
+      this.curve,
+      Math.min(4000, pts.length),
+      size * 0.035,
+      palette.route,
+      radius,
+    );
+    this.root.add(tube, this.wall.mesh, this.runner, pin(first, palette.start));
     if (first.distanceTo(last) > size * 0.03)
       this.root.add(pin(last, palette.finish));
   }
@@ -929,6 +939,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         Math.ceil((total / per) * eased) * per,
       );
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
+      if (this.wall) {
+        this.wall.update(now, eased);
+        if (!this.reduced) this.dirty = true;
+      }
       this.runner.visible = animating;
     }
     if (
@@ -978,6 +992,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.tube =
       this.curve =
       this.runner =
+      this.wall =
         undefined;
     this.dirty = true;
   }

@@ -154,5 +154,6 @@ RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of r
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `light-wall.ts` — the glowing curtain of light rising from the route (additive, fades with height, drifting bands and sparks, follows the route as it draws).
 - `diorama-view.tsx`, `diorama-controls.tsx`, `run-carousel.tsx` — UI.
 - `metadata.json` — gallery entry.
