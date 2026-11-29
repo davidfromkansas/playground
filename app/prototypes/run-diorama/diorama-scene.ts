@@ -14,6 +14,9 @@ import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
+import { WeatherFx } from "./weather-fx";
+import { coverAt } from "./landcover";
+import type { Sky } from "./sky";
 import {
   applyReadings,
   readBuilding,
@@ -47,6 +50,9 @@ export class DioramaScene {
   private controls: OrbitControls;
   private root = new THREE.Group();
   private sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  private hemi = new THREE.HemisphereLight(0xcfe4ff, 0x8a9a6a, 1.25);
+  private sky?: Sky;
+  private weather?: WeatherFx;
   private composer: EffectComposer;
   private ao: GTAOPass;
   private buildingsMesh?: THREE.Object3D;
@@ -94,7 +100,6 @@ export class DioramaScene {
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // Cool sky fill and a green bounce from the ground, against a warm sun.
-    const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x8a9a6a, 1.25);
     this.sun.position.set(-70, 120, 45);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -105,7 +110,7 @@ export class DioramaScene {
     sc.far = 400;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
-    this.scene.add(hemi, this.sun, this.root);
+    this.scene.add(this.hemi, this.sun, this.root);
 
     // Isometric view: equal angles to all three axes.
     this.camera.position.set(200, 163, 200);
@@ -167,6 +172,60 @@ export class DioramaScene {
     if (this.rooftopGroup) this.rooftopGroup.visible = o.buildings;
     if (this.treesGroup) this.treesGroup.visible = o.trees;
     this.start = performance.now();
+    this.dirty = true;
+  }
+
+  /**
+   * Lights the diorama like the moment of the run: the sun from where it
+   * really stood, dimmed and greyed by cloud, with toy clouds, rain or snow.
+   */
+  setSky(sky: Sky | null) {
+    this.sky = sky ?? undefined;
+    if (this.weather) {
+      this.scene.remove(this.weather.group);
+      this.weather.dispose();
+      this.weather = undefined;
+    }
+    this.scene.fog = null;
+    this.renderer.toneMappingExposure = 1.05;
+    if (!sky) {
+      this.sun.position.set(-70, 120, 45);
+      this.sun.color.set(0xfff0d8);
+      this.sun.intensity = 3.1;
+      this.hemi.intensity = 1.25;
+      this.hemi.color.set(0xcfe4ff);
+      this.water?.setSun(this.sun.position);
+      this.dirty = true;
+      return;
+    }
+    const night = sky.elevation < -4;
+    // Keep shadows readable: a sun just above the horizon would stretch them
+    // across the whole board.
+    const el = (Math.max(night ? 35 : 9, sky.elevation) * Math.PI) / 180;
+    const az = (sky.azimuth * Math.PI) / 180;
+    this.sun.position
+      .set(
+        Math.sin(az) * Math.cos(el),
+        Math.sin(el),
+        -Math.cos(az) * Math.cos(el),
+      )
+      .multiplyScalar(150);
+    // Warm and low near sunrise and sunset, white at midday, blue moonlight at night.
+    const warm = THREE.MathUtils.smoothstep(sky.elevation, 2, 30);
+    if (night) this.sun.color.set(0x9db4ff);
+    else this.sun.color.set(0xffa860).lerp(new THREE.Color(0xfff0d8), warm);
+    const clouds = Math.min(1, sky.cloud);
+    const dusk = night ? 0.25 : 0.55 + 0.45 * warm;
+    this.sun.intensity = 3.1 * dusk * (1 - 0.7 * clouds);
+    this.hemi.intensity = (night ? 0.55 : 1.25) * (1 + 0.35 * clouds);
+    this.hemi.color
+      .set(night ? 0x5a6a9a : 0xcfe4ff)
+      .lerp(new THREE.Color(0xd8dde2), clouds * 0.7);
+    if (night) this.renderer.toneMappingExposure = 0.8;
+    if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
+    this.water?.setSun(this.sun.position);
+    this.weather = new WeatherFx(sky);
+    this.scene.add(this.weather.group);
     this.dirty = true;
   }
 
@@ -257,6 +316,7 @@ export class DioramaScene {
       const wet = waterMask(f, features);
       if (wet) {
         this.water = new LiveWater(f, wet, y);
+        this.water.setSun(this.sun.position);
         this.root.add(this.water.mesh);
       }
       this.buildingsMesh = this.buildings(features.buildings, y);
@@ -660,6 +720,24 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
           if (spots.length >= MAX_TREES) break;
         }
     }
+    // Satellite tree cover fills in canopy the map doesn't list: back
+    // gardens, wooded lots, street trees over sidewalks.
+    const cover = features.cover;
+    if (cover) {
+      const step = 13 * grow;
+      for (let x = -half + step / 2; x < half; x += step)
+        for (let z = -half + step / 2; z < half; z += step) {
+          if (spots.length >= MAX_TREES) break;
+          const r = hash(x * 1.3, z * 0.7);
+          const p: Point = [
+            x + (hash(z, x * 2) - 0.5) * step * 0.8,
+            z + (r - 0.5) * step * 0.8,
+          ];
+          if (coverAt(cover, f, p[0], p[1]) !== 10 || r < 0.25) continue;
+          if (blocked(mask, data, f, p)) continue;
+          spots.push({ p, conifer: hash(p[0], 3) < 0.2 });
+        }
+    }
     const group = new THREE.Group();
     const list = spots.slice(0, MAX_TREES);
     const leafy = list.filter((s) => !s.conifer),
@@ -825,6 +903,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.traffic.update(now);
       this.dirty = true;
     }
+    if (this.weather?.active && !this.reduced) {
+      this.weather.update(now);
+      this.dirty = true;
+    }
     const animating = this.opts.animate && !this.reduced && !!this.tube;
     if (this.tube && this.curve && this.runner) {
       const total = this.tube.geometry.index!.count;
@@ -894,6 +976,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.clear();
+    this.weather?.dispose();
     this.controls.dispose();
     this.ao.dispose();
     this.composer.dispose();

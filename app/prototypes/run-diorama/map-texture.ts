@@ -35,6 +35,7 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
   ctx.fillStyle = palette.land;
   ctx.fillRect(0, 0, size, size);
   if (!features) return { canvas, mask: m };
+  if (features.cover) paintCover(ctx, features.cover, size);
 
   const ringPath = (c: CanvasRenderingContext2D, ring: Point[], scale = 1) => {
     c.beginPath();
@@ -116,6 +117,49 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     m.fill();
   }
   return { canvas, mask: m };
+}
+
+/** Ground colour for each WorldCover class; water is left to the map. */
+const COVER: Record<number, string> = {
+  10: palette.forest,
+  20: palette.grass,
+  30: palette.grass,
+  40: palette.farm,
+  50: palette.residential,
+  60: palette.sand,
+  70: palette.snow,
+  90: palette.wetland,
+  95: palette.wetland,
+  100: palette.grass,
+};
+
+/** Paints satellite land cover as the base layer, softened at the edges. */
+function paintCover(
+  ctx: CanvasRenderingContext2D,
+  cover: NonNullable<MapFeatures["cover"]>,
+  size: number,
+) {
+  const small = document.createElement("canvas");
+  small.width = small.height = cover.n;
+  const g = small.getContext("2d")!;
+  const img = g.createImageData(cover.n, cover.n);
+  const rgb = (hex: string) => [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+  const lut = new Map(Object.entries(COVER).map(([k, v]) => [+k, rgb(v)]));
+  const land = rgb(palette.land);
+  for (let i = 0; i < cover.data.length; i++) {
+    const c = lut.get(cover.data[i]) ?? land;
+    img.data.set([c[0], c[1], c[2], 255], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.filter = `blur(${Math.max(1, size / cover.n / 2)}px)`;
+  ctx.drawImage(small, 0, 0, size, size);
+  ctx.restore();
 }
 
 /** True where the mask marks a road, path, building or water. */

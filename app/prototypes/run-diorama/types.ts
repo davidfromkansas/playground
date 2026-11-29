@@ -3,6 +3,8 @@ export type Run = {
   id: string;
   name: string;
   date: string;
+  /** Local start time from Strava, e.g. "2026-11-07T11:30:48". */
+  start?: string;
   distanceKm: number;
   polyline: string;
 };
@@ -117,7 +119,16 @@ export type FacadeLook = {
   floor: number;
 };
 
+/**
+ * ESA WorldCover classes over the square (n × n, rows north to south):
+ * 10 trees, 20 shrubs, 30 grass, 40 crops, 50 built-up, 60 bare, 70 snow,
+ * 80 water, 90 wetland, 95 mangroves, 100 moss; 0 unknown.
+ */
+export type LandCover = { n: number; data: Uint8Array };
+
 export type MapFeatures = {
+  /** Satellite land cover, painted under the mapped areas where it loaded. */
+  cover?: LandCover | null;
   areas: Area[];
   roads: Road[];
   buildings: Building[];

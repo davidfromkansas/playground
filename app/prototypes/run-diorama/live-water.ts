@@ -246,6 +246,13 @@ void main() {
     this.mesh = new THREE.Mesh(geo, this.material);
   }
 
+  /** Points the glint and subsurface glow at the scene's sun. */
+  setSun(position: THREE.Vector3) {
+    (this.material.uniforms.sun.value as THREE.Vector3)
+      .copy(position)
+      .normalize();
+  }
+
   /** Advances the waves to time `now` (ms). */
   update(now: number) {
     this.material.uniforms.time.value = now / 1000;

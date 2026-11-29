@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { DioramaScene } from "./diorama-scene";
 import { forget, sceneFor } from "./scene-data";
+import { decodePolyline } from "./geo";
+import { skyFor, type Sky } from "./sky";
 import type { Run, Settings } from "./types";
 
 type Status =
@@ -34,6 +36,7 @@ export function DioramaView({
   const [webgl, setWebgl] = useState(true);
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [sky, setSky] = useState<Sky | null>(null);
   const { padding, relief, buildings, trees, spin, animate } = settings;
 
   useEffect(() => {
@@ -126,6 +129,23 @@ export function DioramaView({
     };
   }, [run, padding, relief, attempt, tilesKey]);
 
+  // The light and weather of the hour the run started.
+  useEffect(() => {
+    let live = true;
+    setSky(null);
+    scene.current?.setSky(null);
+    const first = decodePolyline(run.polyline)[0];
+    if (!first) return;
+    skyFor(run, first).then((s) => {
+      if (!live) return;
+      setSky(s);
+      scene.current?.setSky(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, [run]);
+
   useEffect(
     () => scene.current?.setOptions({ buildings, trees, spin, animate }),
     [buildings, trees, spin, animate, status],
@@ -175,6 +195,17 @@ export function DioramaView({
           </div>
         )}
       </figure>
+      {sky?.label && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {[
+            sky.time && `Started ${sky.time}`,
+            sky.label,
+            sky.temperature !== null && `${Math.round(sky.temperature)}°C`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {tilesKey && credits && (
         <p className="mt-2 text-xs text-muted-foreground">Google · {credits}</p>
       )}

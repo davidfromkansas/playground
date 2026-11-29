@@ -1,6 +1,8 @@
 import { decodePolyline, project, squareAround } from "./geo";
 import { flatTerrain, flattenWater, loadTerrain } from "./elevation";
 import { loadFeatures } from "./osm";
+import { loadOverture } from "./overture";
+import { loadLandcover } from "./landcover";
 import type { Run, SceneData } from "./types";
 
 const GRID = 160;
@@ -41,7 +43,15 @@ function build(run: Run, padding: number): SceneJob {
   const base = loadTerrain(frame, GRID)
     .catch(() => flatTerrain(GRID))
     .then((terrain): SceneData => ({ frame, route, terrain, features: null }));
-  const features = loadFeatures(frame);
+  // Land cover is a bonus: without it the map still draws.
+  const cover = loadLandcover(frame).catch(() => null);
+  // Overture's tiles first; the Overpass servers if they fail.
+  const features = loadOverture(frame)
+    .catch((e) => {
+      console.warn("Overture failed, asking Overpass:", e);
+      return loadFeatures(frame);
+    })
+    .then((f) => cover.then((c) => ({ ...f, cover: c })));
   features.catch(() => {});
   // Chained after `base` so the full result never settles before the base one.
   const full = base.then((b) =>
