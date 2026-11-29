@@ -130,6 +130,10 @@ three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @m
 
 RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
 
+## Live Strava runs
+
+`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The page then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
+
 ## Loading state
 
 The half-built model never shows. `diorama-loader.tsx` covers the canvas with the run's own route tracing itself (an SVG of the polyline with an animated dash), the run name, the current step ("Shaping the ground", "Adding streets and buildings", "Sculpting the buildings") and three step dots. `DioramaScene.onSettled` fires once per build when the model looks finished: straight away for map models, or after Google's scan first shapes the toy buildings (or the tiles fail). The view reveals the canvas (fade and slight scale-up, 1 s) when the full data is in and the scene has settled; the route then starts drawing. If a finishing step stalls it reveals anyway after 12 s (or 60 s with no map data, with a small "Still adding streets and buildings…" pill).

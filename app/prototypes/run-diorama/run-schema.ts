@@ -12,4 +12,4 @@ export const runSchema = z.object({
   polyline: z.string().min(4),
 });
 
-export const runsSchema = z.array(runSchema).max(200);
+export const runsSchema = z.array(runSchema).max(3000);
