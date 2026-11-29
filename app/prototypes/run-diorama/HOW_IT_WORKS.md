@@ -15,15 +15,20 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
         v
   decodePolyline -> squareAround(padding) -> Frame (square in local meters)
         |                         |
-        |          +--------------+---------------+
-        |          v                              v
-        |   Terrarium elevation tiles      Overpass (OpenStreetMap)
-        |   (AWS open data, CORS)          buildings, roads, land cover, trees
-        |          |                              |
-        |          v                              v
-        |   160×160 height grid            parseFeatures -> clipped to square
-        |          \                              /
-        +-----------> SceneData (cached per run + size) <-+
+        |          +--------------+----------------+-----------------------+
+        |          v                               v                       v
+        |   Terrarium elevation tiles   Overture Maps PMTiles      /api/run-diorama/landcover
+        |   (AWS open data, CORS)       (buildings, roads, land     (ESA WorldCover 10 m,
+        |          |                     use, water, trees)          read from S3 COGs)
+        |          |                    fallback: Overpass (OSM)          |
+        |          v                               v                       v
+        |   160×160 height grid        parseFeatures -> clipped    class grid under the map
+        |          \                               |                      /
+        +-----------> SceneData (cached per run + size) <-----------------+
+        |
+        +--> skyFor(run): sunPosition(start time) + Open-Meteo hour
+                 -> DioramaScene.setSky: sun angle/colour, cloud dimming,
+                    WeatherFx (toy clouds, rain streaks, snow)
                                |
                                v
              DioramaScene (three.js, orthographic iso camera)
@@ -41,9 +46,13 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 - Desktop shows the control panel beside the diorama; at 720px and below it becomes a bottom sheet. Randomize picks a run and slider values; Reset restores defaults.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
-- The browser also calls two public services:
+- `GET /api/run-diorama/landcover?s=&w=&n=&e=` (signed-in only) returns `{ n, data }`: an n×n grid (n ≤ 384, rows north to south, base64 bytes) of ESA WorldCover 2021 classes for the square. The route reads only the needed window of the 3°×3° cloud-optimised GeoTIFFs on public S3 with geotiff.js (they have no CORS, so the browser can't). Area limited to 0.3°×0.4°; 400 on bad input, 502 on read failure. `Cache-Control: private, max-age=86400`.
+- Runs may carry `start` (Strava's local start time). It sets the sun and the weather hour.
+- The browser also calls these public services:
+  - Overture Maps PMTiles at `tiles.overturemaps.org/{release}/{buildings,transportation,base}.pmtiles` (release from `stac.overturemaps.org/catalog.json`), z14 vector tiles over the square via range requests. Sent with `referrerPolicy: no-referrer` because the tile host rejects requests whose referrer is this site. Features are clipped to their tile, mapped to OSM-style tags (height, num_floors, roof_shape, facade_color… → `height`, `building:levels`, `roof:shape`, `building:colour`; segment class → `highway`; is_bridge → `bridge`) and fed through the same `parseFeatures` as Overpass. 30 s timeout, then Overpass.
+  - `GET api.open-meteo.com/v1/forecast` (or `archive-api.open-meteo.com/v1/archive` for older days) with the run's start position rounded to 0.1° (about 10 km, so it doesn't pinpoint home), the start date, `timezone=auto` and hourly temperature, cloud cover, rain, snowfall, WMO weather code and wind. The hour the run started drives the sky; `utc_offset_seconds` turns the local start time into UTC for the sun.
   - `GET https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` — RGB-encoded elevation, decoded as `r*256 + g + b/256 − 32768` meters.
-  - `POST` to public Overpass servers (overpass-api.de, maps.mail.ru, overpass.kumi.systems, overpass.private.coffee), form field `data` = Overpass QL for the square's bounding box, `out geom`. Free servers are often overloaded (instant 502s or requests that hang), so they are raced: the next server starts when one fails or every 6 s, each request is abandoned after 45 s, and the first good answer cancels the rest.
+  - Fallback: `POST` to public Overpass servers (overpass-api.de, maps.mail.ru, overpass.kumi.systems, overpass.private.coffee), form field `data` = Overpass QL for the square's bounding box, `out geom`. Free servers are often overloaded (instant 502s or requests that hang), so they are raced: the next server starts when one fails or every 6 s, each request is abandoned after 45 s, and the first good answer cancels the rest.
 - The scene shows in two steps: ground and route as soon as elevation loads ("Loading the ground"), then streets, buildings and trees when the map data arrives ("Adding streets and buildings"), which can take 10–30 s for a dense city.
 - Runs come from Strava. Reduced polylines were fetched once with the Strava connector (2026-11-29) and stored in `RUN_DIORAMA_RUNS` for Production and Preview, so no Strava token is needed at runtime. To add runs, update that variable and redeploy. Runs whose GPS track included a drive were left out.
 
@@ -90,13 +99,24 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 - Walls carry a repeating window-and-floor texture: one cell per 3.4 m bay and 3.2 m floor, measured from the ground so floors line up across parts.
 - Pitched roofs are lofted from the footprint toward a ridge, point or ring in a frame aligned with the longest wall (`building-geometry.ts`). All buildings merge into one mesh.
 
+## Sun and weather
+
+- `sky.ts` computes the sun's compass bearing and height for the run's start (a low-precision solar ephemeris) and reads that hour's weather from Open-Meteo. Without `start`, noon is assumed; without weather, a clear day.
+- `DioramaScene.setSky` points the sun from its true bearing (height clamped to at least 9° so shadows stay on the board), warms it near sunrise and sunset, dims it and greys the sky light with cloud cover, switches to blue moonlight after dark, and adds fog for WMO fog codes. The water's glint follows the same sun.
+- `weather-fx.ts` adds toy weather in world units: up to ten puffy clouds (cloud cover × 9) that drift with the wind and cast moving shadows, rain as slanted streaks or snow as wobbling flakes, at a density set by the rain or snow rate. Paused under reduced motion.
+- The caption under the diorama reads like "Started 11:30 AM · Partly cloudy · 12°C".
+
+## Land cover
+
+ESA WorldCover is painted as the base layer of the map texture (blurred to soften its 10 m cells): trees, grass and shrubs, crops, built-up ground in a paved tone, bare ground, snow and wetland. Mapped areas draw on top. Tree-cover cells also plant trees every 13 m (75% kept) where nothing blocks them, which fills in back gardens and street canopy the map doesn't list.
+
 ## AI Usage
 
 None at runtime.
 
 ## Key Dependencies
 
-three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
+three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
 
 ## Component Tree
 
@@ -105,6 +125,8 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 ## Error Handling
 
 - Elevation failure: the ground is flat.
+- Overture failure (timeout, missing release, no data): Overpass is asked instead.
+- Land cover or weather failure: the map draws without it; the sky is a clear noon.
 - Overpass failure on every server: the terrain and route stay, with a notice and Retry. Failed results are not cached.
 - A run without GPS points shows an error with Try again.
 - No WebGL: a text message replaces the canvas.
@@ -120,7 +142,10 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - `data.ts` — sample run, defaults, control schema, model palette.
 - `geo.ts` — polyline codec, square framing, projection, ring clipping, hashing.
 - `elevation.ts` — Terrarium tile loading and height sampling.
-- `osm.ts` — Overpass query and parsing into clipped local features.
+- `overture.ts` — Overture PMTiles reading, tile clipping and tag mapping.
+- `osm.ts` — Overpass query and parsing into clipped local features (used for both sources).
+- `landcover.ts`, `app/api/run-diorama/landcover/route.ts` — WorldCover grid for the square.
+- `sky.ts` — sun position and run-hour weather; `weather-fx.ts` — clouds, rain and snow.
 - `scene-data.ts` — loads and caches SceneData per run and size.
 - `map-texture.ts` — paints the top-down map texture and the tree mask.
 - `building-tags.ts` — turns building tags into heights, roof shape and colours.

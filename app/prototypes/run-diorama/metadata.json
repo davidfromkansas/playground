@@ -1,9 +1,12 @@
 {
   "title": "Run Diorama",
   "description": "Turn a Strava run into a 3D isometric diorama: a square cutout of the real terrain, streets, buildings and trees, with the route drawn through it.",
-  "tags": ["Maps", "3D"],
+  "tags": [
+    "Maps",
+    "3D"
+  ],
   "createdAt": "2026-11-29",
-  "updatedAt": "2026-11-29T21:30:00Z",
+  "updatedAt": "2026-11-29T22:20:19Z",
   "hidden": false,
   "public": false
 }
