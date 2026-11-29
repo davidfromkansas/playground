@@ -49,7 +49,7 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 - `GET /api/run-diorama/landcover?s=&w=&n=&e=` (signed-in only) returns `{ n, data }`: an n×n grid (n ≤ 384, rows north to south, base64 bytes) of ESA WorldCover 2021 classes for the square. The route reads only the needed window of the 3°×3° cloud-optimised GeoTIFFs on public S3 with geotiff.js (they have no CORS, so the browser can't). Area limited to 0.3°×0.4°; 400 on bad input, 502 on read failure. `Cache-Control: private, max-age=86400`.
 - Runs may carry `start` (Strava's local start time). It sets the sun and the weather hour.
 - The browser also calls these public services:
-  - Overture Maps PMTiles at `tiles.overturemaps.org/{release}/{buildings,transportation,base}.pmtiles` (release from `stac.overturemaps.org/catalog.json`), z14 vector tiles over the square via range requests. Sent with `referrerPolicy: no-referrer` because the tile host rejects requests whose referrer is this site. Features are clipped to their tile, mapped to OSM-style tags (height, num_floors, roof_shape, facade_color… → `height`, `building:levels`, `roof:shape`, `building:colour`; segment class → `highway`; is_bridge → `bridge`) and fed through the same `parseFeatures` as Overpass. 30 s timeout, then Overpass.
+  - Overture Maps PMTiles at `tiles.overturemaps.org/{release}/{buildings,transportation,base}.pmtiles` (release from `stac.overturemaps.org/catalog.json`), z14 vector tiles over the square via range requests. Sent with `referrerPolicy: no-referrer` because the tile host rejects requests whose referrer is this site. Features are clipped to their tile, mapped to OSM-style tags (height, num_floors, roof_shape, facade_color… → `height`, `building:levels`, `roof:shape`, `building:colour`; segment class → `highway`; is_bridge → `bridge`) and fed through the same `parseFeatures` as Overpass. Each tile has its own 40 s limit and one retry (a tile that still fails is skipped); the whole load gives up after 90 s and asks Overpass. Piers, breakwaters and groynes come from the base theme's `infrastructure` layer.
   - `GET api.open-meteo.com/v1/forecast` (or `archive-api.open-meteo.com/v1/archive` for older days) with the run's start position rounded to 0.1° (about 10 km, so it doesn't pinpoint home), the start date, `timezone=auto` and hourly temperature, cloud cover, rain, snowfall, WMO weather code and wind. The hour the run started drives the sky; `utc_offset_seconds` turns the local start time into UTC for the sun.
   - `GET https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` — RGB-encoded elevation, decoded as `r*256 + g + b/256 − 32768` meters.
   - Fallback: `POST` to public Overpass servers (overpass-api.de, maps.mail.ru, overpass.kumi.systems, overpass.private.coffee), form field `data` = Overpass QL for the square's bounding box, `out geom`. Free servers are often overloaded (instant 502s or requests that hang), so they are raced: the next server starts when one fails or every 6 s, each request is abandoned after 45 s, and the first good answer cancels the rest.
@@ -83,7 +83,7 @@ The pipeline has separate steps so it can become a batch generator:
    pilasters and floor height varied per building. The numbers ride on each
    vertex and a shader draws the pattern, so no two buildings share one.
 6. **Dress**: toy streets (dark asphalt, lane lines, sidewalks), round trees
-   and street trees, cars (`traffic.ts`), bridges (`bridges.ts`: decks, towers and cables at the scan's heights), and ocean water (`live-water.ts`: a Phillips spectrum sampled into 28 Gerstner waves, per-pixel normals, Jacobian fold foam, Schlick Fresnel sky reflection and subsurface glow, after Tessendorf via antoniospg and Alex Tardif's water walkthrough). Lighting is neutral tone-mapped with GTAO contact shadows.
+   and street trees, cars (`traffic.ts`), bridges (`bridges.ts`: map pieces that share an end are joined into one network, so every piece agrees on the deck height at the joins; decks climb at a 4.5% grade from each landing to a clearance that grows with the bridge's length, then the scan's deck heights nudge the profile where they are within 12 m of it; towers need a tall, narrow peak on a bridge over 250 m, at most two per bridge; railings facing a twin deck are left out), piers (`piers.ts`: slabs standing 1.8 m above the water, cut out of the water mask so the foam wraps them), and calm water (`live-water.ts`: an almost flat surface whose gentle ripples live in the per-pixel normals, from wind-aligned wavelets bent by noise plus flowing gradient noise with analytic derivatives, faded out below pixel size; a planar reflection renders the scene from a camera mirrored under the water each frame at half resolution, wobbled by the ripples, with the sky gradient where nothing is reflected; depth from a wide blur of the water shape, soft caustics in the shallows, sun sheen and glitter, and a lapping foam line at the shore). Wind from the run's weather sets the ripple direction and roughness; cloud cover greys the reflected sky. Lighting is neutral tone-mapped with GTAO contact shadows.
 
 Without map data the clay scan stays. Without a key, buildings come from OSM
 tags alone (below).
@@ -120,7 +120,7 @@ three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @m
 
 ## Component Tree
 
-RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaControls (panel + mobile sheet).
+RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
 
 ## Error Handling
 
@@ -153,5 +153,6 @@ RunDiorama → DioramaView (canvas + status overlays), RunCaption, DioramaContro
 - `facade.ts` — `makeLook`, one building's facade design from its scan.
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
-- `diorama-view.tsx`, `diorama-controls.tsx`, `run-caption.tsx` — UI.
+- `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `diorama-view.tsx`, `diorama-controls.tsx`, `run-carousel.tsx` — UI.
 - `metadata.json` — gallery entry.

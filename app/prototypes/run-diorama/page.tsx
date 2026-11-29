@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { defaults, isSettings, sampleRuns, storageKey } from "./data";
 import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
-import { RunCaption } from "./run-caption";
+import { RunCarousel } from "./run-carousel";
 import { loadConfig } from "./load-runs";
 import type { Run, Settings } from "./types";
 
@@ -62,7 +62,11 @@ export default function RunDiorama() {
               the key has the Map Tiles API turned on.
             </p>
           )}
-          <RunCaption run={run} />
+          <RunCarousel
+            runs={runs}
+            run={run}
+            pick={(id) => change({ ...settings, run: id })}
+          />
         </div>
         <DioramaControls
           settings={settings}
