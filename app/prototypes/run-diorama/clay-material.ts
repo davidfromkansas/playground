@@ -75,7 +75,8 @@ export class ClayPainter {
       m.customProgramCacheKey = () => "clay-v1";
       old.dispose();
       mesh.material = m;
-      mesh.castShadow = true;
+      // Shadow passes ignore the clipping box, so the scan casts none.
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
     });
   }

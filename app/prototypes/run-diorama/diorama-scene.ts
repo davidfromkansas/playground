@@ -164,6 +164,9 @@ export class DioramaScene {
       new THREE.MeshStandardMaterial({ map, roughness: 0.95 }),
     );
     surface.receiveShadow = true;
+    // The whole block casts one shadow on the table, so buildings' shadows
+    // don't fall through the ground onto it.
+    surface.castShadow = true;
     this.root.add(surface);
     // With map data, Google's scan is only measured (toy city); without it,
     // the scan itself is shown, repainted as clay.
@@ -237,15 +240,20 @@ export class DioramaScene {
     if (!this.toy) return;
     const { features, y } = this.toy;
     const roofs: (Reading["rooftop"][number] & { ground: number })[] = [];
+    let measured = 0;
     const list = applyReadings(
       features.buildings.slice(0, MAX_BUILDINGS),
       (b) => {
         let lo = Infinity;
         for (const [x, z] of b.ring) lo = Math.min(lo, y(x, z));
         const r = readBuilding(cap, b, lo);
+        if (r) measured++;
         if (r) for (const t of r.rooftop) roofs.push({ ...t, ground: lo });
         return r;
       },
+    );
+    console.info(
+      `Run Diorama: measured ${measured} of ${Math.min(features.buildings.length, MAX_BUILDINGS)} buildings from Google's scan, ${roofs.length} rooftop items.`,
     );
     const visible = this.opts.buildings;
     for (const old of [this.buildingsMesh, this.rooftopGroup]) {
