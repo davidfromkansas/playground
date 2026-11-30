@@ -32,7 +32,8 @@ type Tower = {
 };
 /** A suspension span: main cables between two towers of one bridge. */
 type Hang = {
-  comp: number;
+  /** Every piece of deck under the cables (roadways, promenade…). */
+  comps: number[];
   o: Point;
   d: Point;
   n: Point;
@@ -646,19 +647,17 @@ export class Bridges {
   private pairTowers() {
     const used = new Set<Tower>();
     const tall = this.towers
-      .filter((t) => t.top - t.deck >= 25)
+      .filter((t) => t.top - t.base >= 50 && t.top - t.deck >= 12)
       .sort((a, b) => b.top - a.top);
     for (const A of tall) {
       if (used.has(A)) continue;
       for (const B of tall) {
-        if (B === A || used.has(B) || B.comp !== A.comp) continue;
+        if (B === A || used.has(B)) continue;
         const len = Math.hypot(B.x - A.x, B.z - A.z);
         if (len < 150 || len > 1300) continue;
         const d: Point = [(B.x - A.x) / len, (B.z - A.z) / len];
         // Both towers face along the line between them, with deck between.
         if (Math.abs(d[0] * A.d[0] + d[1] * A.d[1]) < 0.9) continue;
-        const mid: Point = [(A.x + B.x) / 2, (A.z + B.z) / 2];
-        if (!this.nearDeck(A.comp, mid, 20)) continue;
         const n: Point = [-d[1], d[0]];
         let lo = Infinity,
           hi = -Infinity;
@@ -670,8 +669,18 @@ export class Bridges {
             lo = Math.min(lo, s);
             hi = Math.max(hi, s);
           }
+        // The decks that run between the two towers belong to this span.
+        const comps = new Set<number>();
+        for (const { road, ids } of this.spans)
+          road.line.forEach((p, i) => {
+            const t = (p[0] - A.x) * d[0] + (p[1] - A.z) * d[1],
+              sv = (p[0] - A.x) * n[0] + (p[1] - A.z) * n[1];
+            if (t > len * 0.3 && t < len * 0.7 && sv > lo - 4 && sv < hi + 4)
+              comps.add(this.nodes[ids[i]].comp);
+          });
+        if (!comps.size) continue;
         const hang: Hang = {
-          comp: A.comp,
+          comps: [...comps],
           o: [A.x, A.z],
           d,
           n,
@@ -696,16 +705,52 @@ export class Bridges {
         hang.a1 = Math.min(tMax, len * 1.5);
         this.hangs.push(hang);
         used.add(A).add(B);
+        if (this.parts) this.hangDecks(hang, A, B);
         break;
+      }
+    }
+    if (this.parts) {
+      this.apply();
+      for (const T of this.towers)
+        T.deck = this.nearestDeck([T.x, T.z])?.h ?? T.deck;
+    }
+  }
+
+  /**
+   * A mapped suspension bridge's deck: about 45% of the way up its towers
+   * across the main span, with a gentle crown, easing back into the
+   * approach heights over the side spans.
+   */
+  private hangDecks(h: Hang, A: Tower, B: Tower) {
+    const water = Math.min(A.base, B.base) + 1;
+    const level = water + 0.45 * ((A.top + B.top) / 2 - water);
+    for (const { ids } of this.spans) {
+      if (!h.comps.includes(this.nodes[ids[0]].comp)) continue;
+      for (const id of ids) {
+        const nd = this.nodes[id];
+        if (nd.fixed) continue;
+        const [x, z] = nd.p;
+        const t = (x - h.o[0]) * h.d[0] + (z - h.o[1]) * h.d[1],
+          sv = (x - h.o[0]) * h.n[0] + (z - h.o[1]) * h.n[1];
+        if (sv < h.lo - 8 || sv > h.hi + 8 || t < h.a0 || t > h.a1) continue;
+        const u = t / h.len;
+        if (u >= 0 && u <= 1) nd.h = level + 3 * 4 * u * (1 - u);
+        else {
+          const k =
+            u < 0
+              ? (t - h.a0) / Math.max(1, -h.a0)
+              : (h.a1 - t) / Math.max(1, h.a1 - h.len);
+          const e = k * k * (3 - 2 * k);
+          nd.h = Math.max(this.ground(nd.p) + 1.5, nd.h + (level - nd.h) * e);
+        }
       }
     }
   }
 
-  /** Where the tower's own bridge decks pass through it, across its axis. */
+  /** Where bridge decks pass through a tower, across its axis. */
   private lanesThrough(T: Tower): [number, number][] {
     const spans: [number, number][] = [];
-    for (const { road, ids } of this.spans) {
-      if (this.nodes[ids[0]].comp !== T.comp) continue;
+    for (const { road } of this.spans) {
       const half = deckHalf(road) + 1;
       for (const [px, pz] of road.line) {
         const a = (px - T.x) * T.d[0] + (pz - T.z) * T.d[1],
@@ -736,7 +781,7 @@ export class Bridges {
   /** Deck points of a hung bridge that lie under its cables. */
   private eachDeck(h: Hang, f: (t: number, height: number) => void) {
     for (const { road, ids } of this.spans) {
-      if (this.nodes[ids[0]].comp !== h.comp) continue;
+      if (!h.comps.includes(this.nodes[ids[0]].comp)) continue;
       road.line.forEach((p, i) => {
         const t = (p[0] - h.o[0]) * h.d[0] + (p[1] - h.o[1]) * h.d[1],
           s = (p[0] - h.o[0]) * h.n[0] + (p[1] - h.o[1]) * h.n[1];
@@ -760,7 +805,7 @@ export class Bridges {
 
   private hung(comp: number, [x, z]: Point) {
     return this.hangs.some((h) => {
-      if (h.comp !== comp) return false;
+      if (!h.comps.includes(comp)) return false;
       const t = (x - h.o[0]) * h.d[0] + (z - h.o[1]) * h.d[1],
         s = (x - h.o[0]) * h.n[0] + (z - h.o[1]) * h.n[1];
       return t > h.a0 + 4 && t < h.a1 - 4 && s > h.lo - 6 && s < h.hi + 6;
