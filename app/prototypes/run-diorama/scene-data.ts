@@ -16,7 +16,16 @@ const GRID = 160;
 export type SceneJob = {
   base: Promise<SceneData>;
   full: Promise<SceneData>;
+  /**
+   * The full scene again with the extras that missed the time budget
+   * (mapped bridge towers from the slow Overpass servers), or null when
+   * `full` already had everything.
+   */
+  later: Promise<SceneData | null>;
 };
+
+/** How long the map waits for bridge towers before showing without them. */
+const BRIDGE_BUDGET_MS = 2500;
 
 const cache = new Map<string, SceneJob>();
 
@@ -43,12 +52,17 @@ function cached(run: Run, padding: number, key: string): SceneJob {
   const full = saved.then((d) => {
     if (d) return d;
     const job = load();
-    job.full.then((f) => writeScene(id, f)).catch(() => {});
+    // Saved once complete, extras included, so the next visit has it all.
+    Promise.all([job.full, job.later])
+      .then(([f, l]) => writeScene(id, l ?? f))
+      .catch(() => {});
     return job.full;
   });
+  const later = saved.then((d) => (d ? null : load().later));
   base.catch(() => {});
   full.catch(() => dropScene(id));
-  return { base, full };
+  later.catch(() => {});
+  return { base, full, later };
 }
 
 function build(run: Run, padding: number): SceneJob {
@@ -56,7 +70,7 @@ function build(run: Run, padding: number): SceneJob {
   if (latlng.length < 2) {
     const error = Promise.reject(new Error("This run has no GPS route."));
     error.catch(() => {});
-    return { base: error, full: error };
+    return { base: error, full: error, later: Promise.resolve(null) };
   }
   const frame = squareAround(latlng, padding);
   const route = latlng.map((p) => project(frame, p));
@@ -72,33 +86,50 @@ function build(run: Run, padding: number): SceneJob {
     return null;
   });
   // Overture's tiles first; the Overpass servers if they fail.
-  const features = loadOverture(frame)
-    .catch((e) => {
-      console.warn("Overture failed, asking Overpass:", e);
-      return loadFeatures(frame);
-    })
-    .then((f) =>
-      Promise.all([cover, bridges]).then(([c, parts]) => ({
-        ...f,
-        cover: c,
-        bridgeParts: parts,
-      })),
-    );
-  features.catch(() => {});
+  const mapped = loadOverture(frame).catch((e) => {
+    console.warn("Overture failed, asking Overpass:", e);
+    return loadFeatures(frame);
+  });
+  // Bridge towers come from Overpass, which can take many seconds: the map
+  // waits a moment for them, then shows without and adds them when they come.
+  const late = Symbol();
+  const bridgesSoon = Promise.race([
+    bridges,
+    new Promise<typeof late>((r) =>
+      setTimeout(() => r(late), BRIDGE_BUDGET_MS),
+    ),
+  ]);
+  const assemble = (
+    b: SceneData,
+    f: Awaited<typeof mapped>,
+    c: Awaited<typeof cover>,
+    parts: Awaited<typeof bridges>,
+  ): SceneData => ({
+    ...b,
+    features: { ...f, cover: c, bridgeParts: parts },
+    terrain: flattenWater(
+      b.terrain,
+      frame,
+      f.areas.filter((a) => a.kind === "water").map((a) => a.ring),
+    ),
+  });
   // Chained after `base` so the full result never settles before the base one.
-  const full = base.then((b) =>
-    features.then((f): SceneData => ({
-      ...b,
-      features: f,
-      terrain: flattenWater(
-        b.terrain,
-        frame,
-        f.areas.filter((a) => a.kind === "water").map((a) => a.ring),
-      ),
-    })),
+  const ready = base.then((b) =>
+    Promise.all([mapped, cover]).then(([f, c]) => ({ b, f, c })),
+  );
+  const full = ready.then(({ b, f, c }) =>
+    bridgesSoon.then((p) => assemble(b, f, c, p === late ? null : p)),
+  );
+  const later = ready.then(({ b, f, c }) =>
+    bridgesSoon.then((p) =>
+      p !== late
+        ? null
+        : bridges.then((parts) => (parts ? assemble(b, f, c, parts) : null)),
+    ),
   );
   full.catch(() => {});
-  return { base, full };
+  later.catch(() => {});
+  return { base, full, later };
 }
 
 /** Clears a failed result so Retry fetches again. */

@@ -85,6 +85,8 @@ export class DioramaScene {
   private pins: THREE.Object3D[] = [];
   private wall?: LightWall;
   private google?: GoogleCity;
+  /** Which square (and key) the Google scan is loading for, so a rebuild of the same square keeps it. */
+  private googleFor = "";
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
   private traffic?: Traffic;
@@ -325,9 +327,20 @@ export class DioramaScene {
 
   /** Rebuilds the whole model for a run's cutout. */
   build(data: SceneData, relief: number, tilesKey?: string) {
+    const { frame: f, terrain: t, features } = data;
+    // The scan starts loading with the first, bare build of a square and
+    // carries on through the full build, so it loads alongside the map data
+    // instead of after it.
+    const scanAt = scanKey(f.lat0, f.lng0, f.size);
+    const keepFor = `${scanAt}|${tilesKey ?? ""}`;
+    let kept: GoogleCity | undefined;
+    if (this.google && tilesKey && this.googleFor === keepFor) {
+      kept = this.google;
+      kept.group.removeFromParent();
+      this.google = undefined;
+    }
     this.clear();
     this.settled = false;
-    const { frame: f, terrain: t, features } = data;
     this.frameSize = f.size;
     const half = f.size / 2;
     const y = (x: number, z: number) => (heightAt(t, f, x, z) - t.min) * relief;
@@ -359,16 +372,21 @@ export class DioramaScene {
     // don't fall through the ground onto it.
     surface.castShadow = true;
     this.root.add(surface);
-    // With map data, Google's scan is only measured (toy city); without it,
-    // the scan itself is shown, repainted as clay.
+    // Google's scan is only measured, never shown: it shapes the toy city
+    // built from the map data.
     const toy = !!tilesKey && !!features;
     // Seen this square earlier in the visit: reuse its scan measurements.
-    const scanAt = scanKey(f.lat0, f.lng0, f.size);
-    const known = toy ? recallScan(scanAt) : undefined;
-    let credits = "";
+    const remembered = tilesKey ? recallScan(scanAt) : undefined;
+    const known = toy ? remembered : undefined;
+    let credits = known?.credits ?? "";
     if (known) this.onCredits(known.credits);
-    if (tilesKey && !known) {
-      surface.visible = toy;
+    // A scan still loading keeps going: its later, finer captures refine
+    // the buildings.
+    if (kept) {
+      this.google = kept;
+      this.googleFor = keepFor;
+      this.root.add(kept.group);
+    } else if (tilesKey && !remembered) {
       const step = Math.max(1, Math.floor(data.route.length / 30));
       const probes = data.route
         .filter((_, i) => i % step === 0)
@@ -391,12 +409,12 @@ export class DioramaScene {
           credits = text;
           this.onCredits(text);
         },
-        onCapture: toy
-          ? (c) => {
-              rememberScan(scanAt, c, credits);
-              this.applyCapture(c);
-            }
-          : undefined,
+        // Remembered even before the map data arrives; applied to whichever
+        // toy city is built for this square.
+        onCapture: (c) => {
+          rememberScan(scanAt, c, credits);
+          this.applyCapture(c);
+        },
         onFail: () => {
           console.warn(
             "Google 3D tiles failed to load; falling back to map models.",
@@ -405,6 +423,7 @@ export class DioramaScene {
           this.settle();
         },
       });
+      this.googleFor = keepFor;
       this.root.add(this.google.group);
     }
 

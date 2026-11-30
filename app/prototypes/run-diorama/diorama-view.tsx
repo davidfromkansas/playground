@@ -92,6 +92,17 @@ export function DioramaView({
     // Wait briefly so dragging the size slider doesn't fire a request per step.
     const timer = setTimeout(() => {
       const job = sceneFor(run, padding);
+      // Bridge towers that arrive after the model is shown are added then.
+      job.later
+        .then((data) => {
+          if (live && data)
+            scene.current?.build(
+              data,
+              tilesKey ? 1 : relief,
+              tilesKey ?? undefined,
+            );
+        })
+        .catch(() => {});
       if (tilesKey) {
         // Google mode: true-scale hills. The scan shows as clay right away;
         // once streets and outlines load, it becomes the toy city's measure.
@@ -152,7 +163,7 @@ export function DioramaView({
                 },
           );
         });
-    }, 350);
+    }, 150);
     return () => {
       live = false;
       clearTimeout(timer);

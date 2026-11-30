@@ -113,7 +113,15 @@ export default function RunDiorama() {
           setTilesKey(null);
         }}
         onScene={setScene}
-        onRevealed={(r) => waiting.current.get(r.id)?.(true)}
+        onRevealed={(r) => {
+          waiting.current.get(r.id)?.(true);
+          // The runs either side load their maps in the background, so
+          // stepping through the carousel opens them straight away.
+          const i = runs.findIndex((x) => x.id === r.id);
+          for (const n of [runs[i + 1], runs[i - 1], runs[i + 2]])
+            if (n && i >= 0)
+              void sceneFor(n, settings.padding).full.catch(() => {});
+        }}
       />
       <ReelPlayer
         runs={runs}

@@ -91,6 +91,13 @@ export class GoogleCity {
     };
     this.failTimer = setTimeout(check, 5_000);
     const tiles = new TilesRenderer();
+    // The library's shared queues are sized for a streaming globe viewer;
+    // the scan wants its whole square at once, so download and decode wider.
+    // The cache must also hold a dense square without stalling new requests.
+    tiles.downloadQueue.maxJobsPerOrigin = 64;
+    tiles.parseQueue.maxJobs = 12;
+    tiles.lruCache.minBytesSize = 0.6 * 2 ** 30;
+    tiles.lruCache.maxBytesSize = 0.9 * 2 ** 30;
     tiles.registerPlugin(
       new GoogleCloudAuthPlugin({ apiToken: opts.key, autoRefreshToken: true }),
     );
