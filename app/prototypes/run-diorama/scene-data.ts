@@ -25,7 +25,7 @@ export type SceneJob = {
 };
 
 /** How long the map waits for bridge towers before showing without them. */
-const BRIDGE_BUDGET_MS = 2500;
+const BRIDGE_BUDGET_MS = 1500;
 
 const cache = new Map<string, SceneJob>();
 

@@ -414,7 +414,8 @@ export class DioramaScene {
         onCapture: (c, fine) => {
           // Only the full-detail scan is kept for coming back to this run.
           if (fine) rememberScan(scanAt, c, credits);
-          this.applyCapture(c);
+          this.google?.keep(c, fine);
+          this.applyCapture(c, fine);
         },
         onFail: () => {
           console.warn(
@@ -511,12 +512,20 @@ export class DioramaScene {
     }
     this.routeMeshes(data.route, f.size, y);
     this.setOptions(this.opts);
+    // A known scan, or what the still-loading one has captured so far.
     if (known) this.applyCapture(known.capture);
+    else if (toy && this.google?.latest)
+      this.applyCapture(this.google.latest.capture, this.google.latest.fine);
     if (!toy) this.settle();
   }
 
   /** Rebuilds the toy buildings from what Google's scan shows. */
-  private applyCapture(cap: Capture) {
+  /**
+   * `final` marks the last capture this scan will make (full detail): an
+   * earlier, partial one only shows the city once most buildings are
+   * measured, so the first view isn't a half-guessed one.
+   */
+  private applyCapture(cap: Capture, final = true) {
     if (!this.toy) return;
     const { features, y } = this.toy;
     const roofs: (Reading["rooftop"][number] & { ground: number })[] = [];
@@ -554,7 +563,8 @@ export class DioramaScene {
     this.rooftopGroup.visible = visible;
     this.root.add(this.rooftopGroup);
     this.dirty = true;
-    this.settle();
+    const total = Math.min(features.buildings.length, MAX_BUILDINGS);
+    if (final || measured >= 0.6 * total) this.settle();
   }
 
   /** Roof clutter where the scan shows it: boxy housings and water towers. */

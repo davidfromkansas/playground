@@ -36,7 +36,7 @@ type Options = {
 
 /** Hidden scans live on this layer, so only the capture cameras see them. */
 const PROBE_LAYER = 1;
-const MAX_CAPTURES = 4;
+const MAX_CAPTURES = 6;
 /** Probe detail, in pixels of error at 1024 px: the quick pass, then the final one. */
 const COARSE = 7;
 const FINE = 2.5;
@@ -61,6 +61,11 @@ export class GoogleCity {
   private captureTimer?: ReturnType<typeof setTimeout>;
   private pump?: ReturnType<typeof setInterval>;
   private fineError = 0;
+  /** The newest capture, so a rebuild of the same square can use it at once. */
+  latest?: { capture: Capture; fine: boolean };
+  keep(capture: Capture, fine: boolean) {
+    this.latest = { capture, fine };
+  }
 
   constructor(
     private camera: THREE.Camera,
