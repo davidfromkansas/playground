@@ -136,9 +136,8 @@ Target: a diorama in under 5 seconds. The square fits the run's longest side plu
 
 ## Route emphasis
 
-So the run never gets lost in the city (David, Nov 30, chose all five):
+So the run never gets lost in the city (David, Nov 30). The city fade around the route was tried and removed at his request:
 
-- `route-focus.ts`: a blurred top-down drawing of the route is sampled by every lit material by world position, after lighting; the further from the route, the greyer and paler. Route, runner and flags are marked `keepColor`. New parts are patched as they arrive (checked every 400 ms).
 - The line is hot pink (`palette.route`), glows (emissive 0.8) and draws over everything (no depth test, render order 10–12) with a dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals), so buildings never hide it.
 - The light wall is a fairly solid ribbon with a bright top edge, and a white pulse runs its length every 7 s.
 

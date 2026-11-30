@@ -8,7 +8,6 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { freeAfterUpload, lowMemory } from "./device";
-import { RouteFocus } from "./route-focus";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
 import { tunnelPortals } from "./tunnels";
 import { hash, pointInRing, ringArea } from "./geo";
@@ -74,8 +73,6 @@ export class DioramaScene {
   private routeShrink = { value: 0 };
   /** How far the dark rim stands out from the line. */
   private routeEdge = { value: 0 };
-  private focus = new RouteFocus();
-  private focusAt = 0;
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
   private film?: { progress: number };
   /** The opening shot, while it plays: when it began and where the camera faces. */
@@ -1062,12 +1059,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.routeMaterial(),
     );
     tube.renderOrder = 11;
-    tube.userData.keepColor = true;
     // A dark rim on the same tube, drawn just before it.
     const rim = new THREE.Mesh(tube.geometry, this.routeMaterial(true));
     rim.renderOrder = 10;
     tube.add(rim);
-    this.focus.setRoute(route, size);
     this.routeRadius = radius;
     this.tube = tube;
     this.runner = new THREE.Mesh(
@@ -1080,7 +1075,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       }),
     );
     this.runner.renderOrder = 12;
-    this.runner.userData.keepColor = true;
     const pin = (p: THREE.Vector3, color: string) => {
       const g = new THREE.Group();
       const pole = new THREE.Mesh(
@@ -1095,7 +1089,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       flag.position.set(radius * 2, radius * 7.6, 0);
       g.add(pole, flag);
       g.position.copy(p);
-      g.userData.keepColor = true;
       return g;
     };
     const first = pts[0],
@@ -1186,12 +1179,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     )
       return;
     this.dirty = false;
-    // New parts of the model (the toy city, late bridges) get the fade
-    // around the route as they arrive.
-    if (now - this.focusAt > 400) {
-      this.focusAt = now;
-      this.focus.apply(this.root);
-    }
     this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
     this.onFrame?.();
@@ -1428,7 +1415,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       });
     }
     this.toy = undefined;
-    this.focus.setRoute([], 1);
     this.buildingsMesh =
       this.rooftopGroup =
       this.treesGroup =
@@ -1445,7 +1431,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.clear();
     this.weather?.dispose();
     this.controls.dispose();
-    this.focus.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }
