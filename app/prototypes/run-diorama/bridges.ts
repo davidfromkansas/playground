@@ -881,17 +881,15 @@ export class Bridges {
       return false;
     };
     // Another deck passing under this spot: a pier here would stab through it.
-    const over = (x: number, z: number, h: number, self: number) => {
+    const over = (x: number, z: number, h: number) => {
       const cx = Math.floor(x / CELL),
         cz = Math.floor(z / CELL);
       for (let a = cx - 1; a <= cx + 1; a++)
         for (let b = cz - 1; b <= cz + 1; b++)
           for (const q of grid.get(`${a},${b}`) ?? [])
-            if (
-              q.s !== self &&
-              q.h < h - 2 &&
-              Math.hypot(q.x - x, q.z - z) < q.half + 4
-            )
+            // Any deck, this one's own network included: a ramp can loop
+            // under the road it climbs to.
+            if (q.h < h - 2 && Math.hypot(q.x - x, q.z - z) < q.half + 4)
               return true;
       return false;
     };
@@ -1019,7 +1017,7 @@ export class Bridges {
           !hung &&
           sincePier >= 48 &&
           h0 - g > 5 &&
-          !over(L[i][0], L[i][1], h0, si)
+          !over(L[i][0], L[i][1], h0)
         ) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
