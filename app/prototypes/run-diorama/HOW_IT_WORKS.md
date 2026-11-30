@@ -42,7 +42,7 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 
 - The page is one immersive, full-screen view (fixed over the site header, page scroll locked): the clay globe. A pin opens its place: one run goes straight to its diorama, several open the Gallery first. The diorama opens over the globe in the same view, with Back (or Escape) to the globe or the gallery it came from, a card headed by the place ("City, Country") with the run's name, day and start time, then its figures (distance, moving time, pace, elapsed time when stops added over a minute, climb, average heart rate; only those Strava has) and "View on Strava" (`run-card.tsx`, `run-stats.ts`), and previous/next (buttons or arrow keys) through the runs in that place. There are no other controls: every diorama uses the defaults in `data.ts` (David's call, Nov 30).
 - `use-runs.ts` owns the run list, Google key and Strava state; `run-globe.tsx` owns which place and run are open.
-- `DioramaView` fills the view as a column: the model on top, and a footer below it (never over it) holding the run card (`caption`), any retry notice, and one line with the start weather and Google's credit. It creates the scene once, then rebuilds the model when the run changes.
+- `DioramaView` fills the whole screen. Over it, kept to the corners: the run badge bottom right (`caption`: place, day and start time, distance, moving time, pace, climb, View on Strava), and bottom left any retry notice plus one small line with the start weather and Google's credit. It creates the scene once, then rebuilds the model when the run changes.
 - Drag to orbit, scroll or pinch to zoom toward the cursor. Panning is off so the model stays centred.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
@@ -124,7 +124,7 @@ three (WebGL, OrbitControls, DRACOLoader), world-atlas + topojson-client (globe 
 
 ## Component Tree
 
-RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaCorner: a small official Connect with Strava button, lower right, only while this browser isn't connected) → Gallery (ring of run cards) and Diorama (DioramaView: model above, footer with RunCard below; Back and previous/next in the top corners).
+RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaCorner: a small official Connect with Strava button, lower right, only while this browser isn't connected) → Gallery (ring of run cards) and Diorama (DioramaView full screen; RunCard badge bottom right; Back and previous/next in the top corners).
 
 ## Clay globe
 
@@ -133,6 +133,14 @@ RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per p
 ## Loading speed
 
 Target: a diorama in under 5 seconds. The square fits the run's longest side plus 8% each way (the old 30% built about 2.5 times the area). The page starts from the run list saved in IndexedDB on the last visit (`savedConfig`) rather than waiting about 5 s for Strava; the fresh list replaces it, reusing unchanged run objects so the diorama doesn't restart. Google's scan starts with the bare-ground build and the same `GoogleCity` is kept for the full build of that square, so it loads alongside the map data. The tile library advances its queues once per animation frame, which crawled on busy or throttled pages, so the probe drives `update()` and the queues on a 30 ms timer until its capture is done; queues are widened (64 downloads per origin, 12 parses) and the tile cache raised to 0.9 GB so a dense square isn't refused. A capture is taken only once loading has fully settled (checked again just before capturing), and the city is shown once a capture measures most buildings. Mapped bridge towers (slow Overpass) get 1.5 s; if later, the model shows without them and is rebuilt when they arrive (`SceneJob.later`). After a reveal, the next run in that place loads its map data in the background. A saved scene is built once (not as base and full). Timings are logged to the console ("ground ready", "map data ready", "shown after").
+
+## Route emphasis
+
+So the run never gets lost in the city (David, Nov 30, chose all five):
+
+- `route-focus.ts`: a blurred top-down drawing of the route is sampled by every lit material by world position, after lighting; the further from the route, the greyer and paler. Route, runner and flags are marked `keepColor`. New parts are patched as they arrive (checked every 400 ms).
+- The line is hot pink (`palette.route`), glows (emissive 0.8) and draws over everything (no depth test, render order 10–12) with a dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals), so buildings never hide it.
+- The light wall is a fairly solid ribbon with a bright top edge, and a white pulse runs its length every 7 s.
 
 ## Phones
 

@@ -2,41 +2,37 @@ import type { Place } from "./reel";
 import { placeTitle, runStats, when } from "./run-stats";
 import type { Run } from "./types";
 
-/** The diorama's caption: the place as the header, then the run and its figures. */
+/** A small badge for the corner of the diorama: the place, then the run's figures. */
 export function RunCard({ run, place }: { run: Run; place: Place }) {
-  const stats = runStats(run);
+  const stats = runStats(run).filter((s) =>
+    ["Distance", "Time", "Pace", "Climb"].includes(s.label),
+  );
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-          {placeTitle(place)}
-        </h2>
-        {/^\d+$/.test(run.id) && (
-          <a
-            href={`https://www.strava.com/activities/${run.id}`}
-            target="_blank"
-            rel="noreferrer"
-            className="shrink-0 text-xs font-semibold text-[#FC5200] underline underline-offset-2 sm:text-sm"
-          >
-            View on Strava
-          </a>
-        )}
-      </div>
-      <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
-        {run.name} · {when(run)}
+    <div className="w-max max-w-[min(20rem,62vw)] shrink-0 rounded-xl bg-card/90 px-3 py-2 shadow-md backdrop-blur">
+      <h2 className="truncate text-sm font-semibold text-foreground sm:text-base">
+        {placeTitle(place)}
+      </h2>
+      <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
+        {when(run)}
       </p>
-      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 sm:mt-3 sm:grid-cols-6 sm:gap-x-4">
+      <p className="mt-1 flex flex-wrap gap-x-2.5 text-xs font-semibold tabular-nums text-foreground sm:text-sm">
         {stats.map((s) => (
-          <div key={s.label} className="min-w-0">
-            <dt className="text-[11px] text-muted-foreground sm:text-xs">
-              {s.label}
-            </dt>
-            <dd className="truncate text-sm font-semibold tabular-nums text-foreground sm:text-base">
-              {s.value}
-            </dd>
-          </div>
+          <span key={s.label} title={s.label}>
+            <span className="sr-only">{s.label} </span>
+            {s.value}
+          </span>
         ))}
-      </dl>
+      </p>
+      {/^\d+$/.test(run.id) && (
+        <a
+          href={`https://www.strava.com/activities/${run.id}`}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-1 inline-block text-[11px] font-semibold text-[#FC5200] underline underline-offset-2 sm:text-xs"
+        >
+          View on Strava
+        </a>
+      )}
     </div>
   );
 }

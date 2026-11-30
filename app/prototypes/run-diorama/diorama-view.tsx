@@ -252,11 +252,11 @@ export function DioramaView({
     .filter(Boolean)
     .join("  ·  ");
   return (
-    <div className="flex h-full flex-col">
+    <div className="relative h-full">
       <figure
         data-thumbnail
         aria-busy={!revealed}
-        className="relative m-0 min-h-0 flex-1 overflow-hidden bg-muted"
+        className="absolute inset-0 m-0 overflow-hidden bg-muted"
       >
         {!webgl && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted-foreground">
@@ -292,25 +292,31 @@ export function DioramaView({
           </div>
         )}
       </figure>
-      <footer className="shrink-0 border-t border-border bg-card px-4 py-3 sm:px-6 sm:py-4">
-        <div className="mx-auto w-full max-w-4xl">
+      {/* Over the model, kept to the corners so it fills the screen. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-3 sm:p-4 [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+        <div className="min-w-0 space-y-2">
           {status.state === "partial" && (
-            <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3 py-1.5 text-sm text-muted-foreground">
+            <div className="flex max-w-xs items-center gap-2 rounded-lg bg-card/90 py-1 pl-3 pr-1 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <span>{status.message}</span>
               <Button
                 size="sm"
-                variant="outline"
-                className="min-h-11"
+                variant="ghost"
+                className="min-h-11 min-w-11 shrink-0"
                 onClick={retry}
+                aria-label="Retry"
               >
-                <RefreshCw /> <span className="hidden sm:inline">Retry</span>
+                <RefreshCw />
               </Button>
             </div>
           )}
-          {caption}
-          {meta && <p className="mt-2 text-xs text-muted-foreground">{meta}</p>}
+          {meta && (
+            <p className="max-w-[50vw] text-[10px] leading-tight text-muted-foreground sm:text-xs">
+              {meta}
+            </p>
+          )}
         </div>
-      </footer>
+        {caption}
+      </div>
     </div>
   );
 }

@@ -63,12 +63,13 @@ float h(float x) { return fract(sin(x * 91.7) * 43758.5); }
 void main() {
   float u = vUv.x, v = vUv.y;
   if (u > progress) discard;
-  // Fade with height, a touch softer at the very bottom where it meets the line.
-  float rise = pow(1.0 - v, 2.2) * smoothstep(0.0, 0.04, v + 0.02);
+  // A fairly solid ribbon that thins gently with height, softer right at the
+  // bottom where it meets the line.
+  float rise = mix(0.35, 1.0, pow(1.0 - v, 1.3)) * smoothstep(0.0, 0.04, v + 0.02);
   // Bands of light drifting upward, broken into soft columns along the route.
   float along = u * aspect;
-  float col = 0.65 + 0.35 * sin(along * 0.9 + time * 0.7 + sin(along * 0.23) * 2.0);
-  float bands = 0.75 + 0.25 * sin((v * 6.0 - time * 0.9) * 6.2831 + along * 0.15);
+  float col = 0.8 + 0.2 * sin(along * 0.9 + time * 0.7 + sin(along * 0.23) * 2.0);
+  float bands = 0.85 + 0.15 * sin((v * 6.0 - time * 0.9) * 6.2831 + along * 0.15);
   // Sparks rising up the wall.
   float cell = floor(along * 1.5);
   float sx = fract(along * 1.5);
@@ -77,9 +78,14 @@ void main() {
     * step(0.55, h(cell + 7.7)) * (1.0 - v);
   // A brighter crest where the route is still being drawn.
   float head = (1.0 - smoothstep(0.0, 0.03, progress - u)) * step(progress, 0.999);
-  float glow = rise * col * bands + spark * 0.6 + head * (1.0 - v) * 0.6;
-  // The route's own orange, see-through, fading out as it rises.
-  gl_FragColor = vec4(color, clamp(glow * 0.85, 0.0, 0.8));
+  // A bright edge along the top, so the ribbon has a clear outline.
+  float edge = smoothstep(0.9, 0.95, v) * (1.0 - smoothstep(0.97, 1.0, v));
+  // A pulse that runs the length of the route every 7 seconds, with a tail.
+  float d = fract(time / 7.0) - u;
+  float pulse = step(progress, 1.0) * smoothstep(0.12, 0.0, d) * step(0.0, d) * step(0.999, progress);
+  float glow = rise * col * bands * 0.75 + spark * 0.6 + head * (1.0 - v) * 0.6 + pulse * 0.9;
+  vec3 c = mix(color, vec3(1.0), clamp(edge * 0.7 + pulse * 0.6, 0.0, 1.0));
+  gl_FragColor = vec4(c, clamp(max(glow, edge), 0.0, 0.95));
   #include <colorspace_fragment>
 }`,
     });
