@@ -126,7 +126,7 @@ def burnside_bridge():
     posts, and steel deck-truss approaches; the deck about 20 m up."""
     steel = mat("bu-steel", "#7f888c", 0.55, 0.4)
     concrete = mat("bu-concrete", "#cfc2a6", 0.9)
-    tile = mat("bu-tile", "#a5523a", 0.85)
+    tile = mat("bu-tile", "#4f6e5a", 0.8)
     road = mat("bu-road", "#4d4b48", 0.95)
     glass = mat("bu-glass", "#3c4549", 0.3, 0.2)
     lamp = mat("bu-lamp", "#2f3332", 0.6, 0.4)
@@ -148,6 +148,13 @@ def burnside_bridge():
     for s in (-1, 1):
         for y in (-W / 2 + 2.5, -5, 5, W / 2 - 2.5):
             box(main / 2 + 1, 0.6, 5.0, at=(s * main / 4, y, zd - 5.0), material=steel, name="leaf-girder")
+    # The bascule leaves read as a shallow arch from the river.
+    for y in (-W / 2 + 2.5, W / 2 - 2.5):
+        pts = [(-main / 2 + main * t, y, zd - 5.0 - 6.0 * (1 - (2 * t - 1) ** 2) * -1 - 6.0) for t in [k / 16 for k in range(17)]]
+        tube(pts, 0.5, steel, seg=4, name="leaf-arch")
+        for k in range(1, 16):
+            x, _, za = pts[k]
+            tube([(x, y, za), (x, y, zd - 5.0)], 0.2, steel, seg=3)
     # Deck-truss approaches.
     for s in (-1, 1):
         a = s * (main / 2 + 24)
@@ -211,37 +218,44 @@ def white_stag_sign():
     frame = mat("ws-frame", "#2d2f30", 0.6, 0.4)
     neon_w = mat("ws-neon-white", "#f4f2ea", 0.4, glow=1.2)
     neon_r = mat("ws-neon-red", "#d63c2f", 0.4, glow=1.2)
-    green = mat("ws-oregon", "#4f8a43", 0.5, glow=0.6)
+    green = mat("ws-oregon", "#7bbf4a", 0.5, glow=0.9)
     gold = mat("ws-gold", "#e0b24a", 0.5, glow=0.8)
     L, D, H = 30.0, 60.0, 17.0
     box(L, D, H, at=(0, 0, 0), material=brick, name="building")
     box(L + 0.6, D + 0.6, 0.8, at=(0, 0, H - 0.8), material=trim, name="cornice")
     windows(L, D, 0, 4, 4.0, 6, 12, 1.6, 2.4, glass, sill=1.0)
-    # The sign: a steel frame on the roof, the board facing +x.
-    sx = L / 2 - 4
-    for y in (-11, -4, 4, 11):
-        box(0.4, 0.4, 14, at=(sx - 1.5, y, H), material=frame, name="sign-leg")
-        tube([(sx - 1.5, y, H), (sx - 7, y, H)], 0.18, frame, seg=4)
-    box(0.5, 26, 0.4, at=(sx - 1.5, 0, H + 13.6), material=frame, name="sign-rail")
-    # Outline of Oregon (green) with the gold "Made in Oregon"-style band.
-    box(0.4, 18, 6.6, at=(sx - 1, 0, H + 1.0), material=green, name="oregon")
-    box(0.45, 18.2, 0.5, at=(sx - 0.95, 0, H + 7.6), material=gold, name="oregon-edge")
-    text("PORTLAND", 2.6, at=(sx - 0.6, 0, H + 4.2), material=neon_w, depth=0.3, face="x+")
-    text("OREGON", 2.0, at=(sx - 0.6, 0, H + 1.4), material=neon_r, depth=0.3, face="x+")
-    # The leaping stag on top: body, neck, head, antlers, legs.
-    st = sx - 1.0
-    zb = H + 9.4
-    b = cyl(1.0, 5.0, at=(0, 0, 0), material=neon_w, seg=8)
-    b.rotation_euler = (math.radians(80), 0, 0)
-    b.location = (st, -2.5, zb + 0.6)
-    tube([(st, 2.2, zb + 0.9), (st, 3.4, zb + 2.6)], 0.5, neon_w, seg=6)
-    dome(0.7, at=(st, 3.8, zb + 2.6), material=neon_w, seg=8)
+    box(L - 0.4, D - 0.4, 0.3, at=(0, 0, H), material=mat("ws-roof", "#6a6763", 0.85), name="roof")
+    # The sign: a scaffold of steel on the roof, the face toward +x (the bridge).
+    sx = L / 2 - 5
+    zb = H + 3.0
+    for y in range(-12, 13, 3):
+        tube([(sx - 2, y, H), (sx - 2, y, zb + 15)], 0.15, frame, seg=4)
+    for z in range(int(H), int(zb + 16), 3):
+        box(0.2, 24, 0.2, at=(sx - 2, 0, z), material=frame, name="scaffold-rail")
+    for y in range(-12, 12, 3):
+        tube([(sx - 2, y, H), (sx - 2, y + 3, zb + 15)], 0.08, frame, seg=3)
+    # Outline of Oregon in yellow bulbs.
+    ore = [(-11, 0), (-11, 9), (-9, 13), (-6, 14), (10, 14), (11, 12), (9.5, 9), (11, 5), (11, 0)]
+    tube([(sx - 1.6, y, zb + z) for y, z in ore] + [(sx - 1.6, -11, zb)], 0.3, gold, seg=4, name="oregon")
+    text("Portland", 4.0, at=(sx - 1.3, 0, zb + 8.0), material=green, depth=0.4, face="x+")
+    text("Oregon", 4.0, at=(sx - 1.3, 0.8, zb + 3.0), material=green, depth=0.4, face="x+")
+    # OLD TOWN in red neon on a capsule below.
+    box(0.4, 13, 2.2, at=(sx - 1.4, 0, zb - 1.6), material=neon_r, name="old-town")
+    text("OLD TOWN", 1.4, at=(sx - 1.1, 0, zb - 1.2), material=neon_w, depth=0.2, face="x+")
+    # The leaping stag on top.
+    st = sx - 1.6
+    z0 = zb + 15.5
+    b = cyl(1.1, 5.0, at=(0, 0, 0), material=neon_w, seg=8)
+    b.rotation_euler = (math.radians(75), 0, 0)
+    b.location = (st, -2.5, z0 + 0.6)
+    tube([(st, 2.0, z0 + 1.0), (st, 3.3, z0 + 2.8)], 0.55, neon_w, seg=6)
+    dome(0.75, at=(st, 3.7, z0 + 2.9), material=neon_w, seg=8)
     for dy in (-0.4, 0.4):
-        tube([(st, 3.6 + dy, zb + 3.0), (st, 3.2 + dy * 3, zb + 4.6), (st, 2.6 + dy * 4, zb + 5.2)], 0.12, neon_w, seg=4)
-    tube([(st, 2.0, zb + 0.2), (st, 4.2, zb - 1.0)], 0.22, neon_w, seg=4)
-    tube([(st, 1.6, zb + 0.2), (st, 3.6, zb - 1.6)], 0.22, neon_w, seg=4)
-    tube([(st, -2.0, zb + 0.4), (st, -4.6, zb - 0.8)], 0.22, neon_w, seg=4)
-    tube([(st, -2.4, zb + 0.4), (st, -5.2, zb - 0.2)], 0.22, neon_w, seg=4)
+        tube([(st, 3.5 + dy, z0 + 3.3), (st, 3.0 + dy * 3, z0 + 5.0), (st, 2.4 + dy * 4, z0 + 5.6)], 0.12, neon_w, seg=4)
+    tube([(st, 2.0, z0 + 0.2), (st, 4.4, z0 - 1.0)], 0.22, neon_w, seg=4)
+    tube([(st, 1.6, z0 + 0.2), (st, 3.8, z0 - 1.6)], 0.22, neon_w, seg=4)
+    tube([(st, -2.0, z0 + 0.4), (st, -4.8, z0 - 0.8)], 0.22, neon_w, seg=4)
+    tube([(st, -2.4, z0 + 0.4), (st, -5.4, z0 - 0.2)], 0.22, neon_w, seg=4)
 
 
 def pioneer_courthouse_square():
