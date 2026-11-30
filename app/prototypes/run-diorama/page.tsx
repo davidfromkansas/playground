@@ -5,6 +5,7 @@ import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
 import { RunCarousel } from "./run-carousel";
 import { ReelPlayer } from "./reel-player";
+import { RunGlobe } from "./run-globe";
 import { sceneFor } from "./scene-data";
 import type { DioramaScene } from "./diorama-scene";
 import { StravaBar } from "./strava-bar";
@@ -139,6 +140,15 @@ export default function RunDiorama() {
         A square slice of the real world around a run, with the route drawn
         through it.
       </p>
+      <RunGlobe
+        runs={runs}
+        pick={(r) => {
+          change({ ...settings, run: r.id });
+          document
+            .querySelector("figure[data-thumbnail]")
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }}
+      />
       <DioramaView
         run={run}
         settings={settings}

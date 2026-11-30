@@ -128,6 +128,84 @@ function middle(run: Run) {
   return [lat / pts.length, lng / pts.length] as const;
 }
 
+export type CityGroup = {
+  place: Place;
+  /** Average position of the city's runs. */
+  lat: number;
+  lng: number;
+  /** Newest first. */
+  runs: Run[];
+};
+
+/**
+ * Every city with at least one run, and all its runs, for the globe. Runs
+ * are grouped on a ~10 km grid and each group named (places are cached, so
+ * only new areas are looked up); groups that turn out to be the same city
+ * merge.
+ */
+export async function cityGroups(
+  runs: Run[],
+  /** Called as places are named, with the cities so far. */
+  onProgress?: (cities: CityGroup[], done: number, total: number) => void,
+): Promise<CityGroup[]> {
+  const cells = new Map<
+    string,
+    { run: Run; at: readonly [number, number] }[]
+  >();
+  for (const run of runs) {
+    const at = middle(run);
+    if (!at) continue;
+    const k = `${Math.round(at[0] * 10)},${Math.round(at[1] * 10)}`;
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k)!.push({ run, at });
+  }
+  const cache = readCache();
+  const byCity = new Map<
+    string,
+    { place: Place; members: { run: Run; at: readonly [number, number] }[] }
+  >();
+  const groups = [...cells.values()];
+  let done = 0;
+  const list = () =>
+    [...byCity.values()].map(({ place, members }) => ({
+      place,
+      lat: members.reduce((a, g) => a + g.at[0], 0) / members.length,
+      lng: members.reduce((a, g) => a + g.at[1], 0) / members.length,
+      runs: members
+        .map((m) => m.run)
+        .sort((a, b) => (b.start ?? b.date).localeCompare(a.start ?? a.date)),
+    }));
+  // Already-named areas first, so most pins appear at once.
+  const named = (g: { run: Run; at: readonly [number, number] }[]) =>
+    cache[pickOf(g).key] ? 0 : 1;
+  groups.sort((a, b) => named(a) - named(b));
+  for (const group of groups) {
+    // Looked up where the reel looks, so its saved names are reused.
+    const { at } = pickOf(group);
+    const found = await placeAt(at[0], at[1], cache);
+    const place = found?.city
+      ? tidy(found)
+      : { city: "", area: "", state: "", country: "", code: "" };
+    const k = place.city ? `${place.city}|${place.code}` : `${at[0]},${at[1]}`;
+    const have = byCity.get(k);
+    if (have) have.members.push(...group);
+    else byCity.set(k, { place, members: [...group] });
+    onProgress?.(list(), ++done, groups.length);
+  }
+  return list();
+}
+
+/** The run a group is named by: the one nearest 8 km, as in the reel. */
+function pickOf(group: { run: Run; at: readonly [number, number] }[]) {
+  const pick = group.reduce((a, b) =>
+    Math.abs(b.run.distanceKm - 8) < Math.abs(a.run.distanceKm - 8) ? b : a,
+  );
+  return {
+    at: pick.at,
+    key: `${pick.at[0].toFixed(3)},${pick.at[1].toFixed(3)}`,
+  };
+}
+
 /**
  * One run for each city David has run in, oldest city first. Runs are
  * grouped on a ~10 km grid, each group is named, and groups that turn out to
