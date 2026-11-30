@@ -35,7 +35,7 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
              height-field top draped with a painted 4096px map (2048px on GPUs under 8192),
              soil-strata sides, buildings (walls + windows + roofs),
              instanced trees,
-             route tube + runner, start/finish flags
+             route tube + runner, start/finish flags (the tube thins as you zoom in, so it stays a line on screen)
 ```
 
 ## Frontend / API
@@ -76,7 +76,9 @@ The pipeline has separate steps so it can become a batch generator:
    type (glass, windows, plain), window spacing, shopfront band, top trim,
    plus rooftop bumps (housings, water towers).
 5. **Build** (`applyReadings` + `building-geometry.ts`): clean blocks with
-   parapets, bands, tiers and rooftop props. Every building gets its own
+   parapets, bands, tiers and rooftop props. Colours stay true to the scan: the real hue with a gentle saturation and
+   lightness lift; grey walls get a neutral concrete or stone tone (no toy
+   pastels) and dark roofs stay dark. Every building gets its own
    facade design (`facade.ts` `makeLook`): window width, height and placement
    from how much of its scanned wall is dark glass, glass tint from the colour
    of that glass, arches on brownstones, plus mullions, sills, floor bands,
@@ -104,7 +106,7 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 ## Sun and weather
 
 - `sky.ts` computes the sun's compass bearing and height for the run's start (a low-precision solar ephemeris) and reads that hour's weather from Open-Meteo. Without `start`, noon is assumed; without weather, a clear day.
-- `DioramaScene.setSky` points the sun from its true bearing (height clamped to at least 9° so shadows stay on the board), warms it near sunrise and sunset, dims it and greys the sky light with cloud cover, switches to blue moonlight after dark, and adds fog for WMO fog codes. The water's glint follows the same sun.
+- `DioramaScene.setSky` points the sun from its true bearing (height clamped to at least 22° so shadows stay short; the block's cut sides cast too, so its shadow on the table is one solid shape), warms it near sunrise and sunset, dims it and greys the sky light with cloud cover, switches to blue moonlight after dark, and adds fog for WMO fog codes. The water's glint follows the same sun.
 - `weather-fx.ts` adds toy weather in world units: up to ten puffy clouds (cloud cover × 9) that drift with the wind and cast moving shadows, rain as slanted streaks or snow as wobbling flakes, at a density set by the rain or snow rate. Paused under reduced motion.
 - The caption under the diorama reads like "Started 11:30 AM · Partly cloudy · 12°C".
 

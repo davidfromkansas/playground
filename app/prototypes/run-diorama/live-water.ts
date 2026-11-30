@@ -301,7 +301,8 @@ vec2 slope(vec2 p, float px, out float maxH) {
   float s = rippleScale;
   float amp = 0.16;
   for (int i = 0; i < 3; i++) {
-    float fade = 1.0 - smoothstep(0.25, 0.5, px / s);
+    // Faded well before a pixel: at the overview they read as scratchy noise.
+    float fade = 1.0 - smoothstep(0.1, 0.3, px / s);
     vec2 q = p / s;
     q = vec2(dot(q, wd), dot(q, vec2(-wd.y, wd.x)) * 1.8);
     vec3 nz = noised(q - vec2(time * (0.35 + float(i) * 0.25), 0.0) + float(i) * 17.3);

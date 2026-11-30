@@ -65,6 +65,9 @@ export class DioramaScene {
   private tube?: THREE.Mesh<THREE.TubeGeometry>;
   private curve?: THREE.Curve<THREE.Vector3>;
   private runner?: THREE.Mesh;
+  /** How far the route tube is pulled in toward its centre line, in meters. */
+  private routeShrink = { value: 0 };
+  private routeRadius = 0;
   private wall?: LightWall;
   private google?: GoogleCity;
   private rooftopGroup?: THREE.Group;
@@ -245,8 +248,8 @@ export class DioramaScene {
     }
     const night = sky.elevation < -4;
     // Keep shadows readable: a sun just above the horizon would stretch them
-    // across the whole board.
-    const el = (Math.max(night ? 35 : 9, sky.elevation) * Math.PI) / 180;
+    // across the whole board and throw a long slab across the table.
+    const el = (Math.max(night ? 35 : 22, sky.elevation) * Math.PI) / 180;
     const az = (sky.azimuth * Math.PI) / 180;
     this.sun.position
       .set(
@@ -360,7 +363,11 @@ export class DioramaScene {
     }
 
     // Cut sides: soil strata that follow the surface down to a flat base.
-    this.root.add(this.sides(t.heights, n, half, relief, t.min, thickness));
+    // The cut sides cast too, so the block's shadow on the table is one solid
+    // shape rather than streaks from the buildings on top.
+    const sides = this.sides(t.heights, n, half, relief, t.min, thickness);
+    sides.traverse((o) => (o.castShadow = true));
+    this.root.add(sides);
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(f.size * 3, f.size * 3).rotateX(-Math.PI / 2),
       new THREE.ShadowMaterial({ opacity: 0.22 }),
@@ -923,6 +930,32 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     return group;
   }
 
+  /**
+   * The route keeps a steady width on screen: zoomed in, each tube vertex is
+   * pulled in along its normal toward the centre line, so the line stays a
+   * line instead of a fat pipe across the streets.
+   */
+  private routeMaterial() {
+    const m = new THREE.MeshStandardMaterial({
+      color: palette.route,
+      emissive: palette.route,
+      emissiveIntensity: 0.35,
+      roughness: 0.5,
+    });
+    // Thinner also sits lower, keeping the same small gap above the street.
+    const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+      shader.uniforms.routeShrink = this.routeShrink;
+      shader.vertexShader = shader.vertexShader
+        .replace("void main() {", "uniform float routeShrink;\nvoid main() {")
+        .replace(
+          "#include <begin_vertex>",
+          "vec3 transformed = position - normal * routeShrink;\ntransformed.y -= routeShrink * 1.4;",
+        );
+    };
+    m.onBeforeCompile = shrink;
+    return m;
+  }
+
   private routeMeshes(
     route: Point[],
     size: number,
@@ -963,14 +996,16 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         8,
         false,
       ),
-      new THREE.MeshStandardMaterial({
-        color: palette.route,
-        emissive: palette.route,
-        emissiveIntensity: 0.35,
-        roughness: 0.5,
-      }),
+      this.routeMaterial(),
     );
     tube.castShadow = true;
+    tube.customDepthMaterial = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+    });
+    tube.customDepthMaterial.onBeforeCompile = (
+      tube.material as THREE.Material
+    ).onBeforeCompile;
+    this.routeRadius = radius;
     this.tube = tube;
     this.runner = new THREE.Mesh(
       new THREE.SphereGeometry(radius * 2.4, 20, 14),
@@ -1048,6 +1083,13 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         if (!this.reduced) this.dirty = true;
       }
       this.runner.visible = animating;
+      // Full width at the overview zoom, thinning as you zoom in.
+      const f = Math.min(
+        1,
+        Math.max(0.25, Math.pow(1.2 / this.camera.zoom, 0.75)),
+      );
+      this.routeShrink.value = this.routeRadius * (1 - f);
+      this.runner.scale.setScalar(f);
     }
     if (
       !animating &&

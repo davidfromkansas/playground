@@ -242,21 +242,23 @@ function grow(ring: Point[], d: number): Point[] {
 const hex = (c: THREE.Color) => "#" + c.getHexString();
 
 /**
- * Pushes a scanned colour toward a bright toy version of itself: more
- * saturated, lighter, and never muddy.
+ * Real-world neutrals for walls the scan sees as grey (concrete, render,
+ * stone, painted plaster), picked per building so neighbours differ a
+ * little without turning into toy pastels.
  */
-/** Painted-toy tints that grey walls are given, picked per building. */
-const PASTELS = [
-  "#efe3c8",
-  "#e2c9a0",
-  "#bfd3b0",
-  "#e8c4b8",
-  "#cfd5da",
-  "#c3d9ea",
-  "#f0e0a6",
-  "#d9c6e0",
+const NEUTRALS = [
+  "#e9e4da",
+  "#d8d2c6",
+  "#cfcac2",
+  "#e3dccd",
+  "#c9c7c3",
+  "#ddd5c4",
 ];
 
+/**
+ * Turns a scanned colour into the colour the model is painted: the real
+ * hue, a little cleaner and lighter than the hazy scan, never muddy.
+ */
 function toy(
   [r, g, b]: Rgb,
   kind: "wall" | "roof" | "glass",
@@ -269,40 +271,34 @@ function toy(
     return hex(
       c.setHSL(
         hsl.s > 0.12 ? hsl.h : 0.57,
-        0.55,
-        Math.min(0.72, Math.max(0.55, hsl.l + 0.2)),
+        Math.min(0.35, Math.max(0.15, hsl.s)),
+        Math.min(0.62, Math.max(0.4, hsl.l + 0.12)),
         THREE.SRGBColorSpace,
       ),
     );
   }
   let { h, s, l } = hsl;
   if (s < 0.08 && kind === "wall") {
-    // Grey walls take one of several painted tints, so neighbours differ,
-    // keeping the scan's lightness.
-    const p = new THREE.Color(PASTELS[Math.floor(seed * PASTELS.length)]);
+    // Grey walls stay neutral: a concrete or stone tone at the scan's
+    // lightness.
+    const p = new THREE.Color(NEUTRALS[Math.floor(seed * NEUTRALS.length)]);
     const ph = { h: 0, s: 0, l: 0 };
     p.getHSL(ph, THREE.SRGBColorSpace);
     return hex(
       p.setHSL(
         ph.h,
         ph.s,
-        Math.min(0.86, Math.max(0.55, ph.l * 0.6 + (0.25 + l) * 0.4)),
+        Math.min(0.88, Math.max(0.45, 0.12 + l * 1.05)),
         THREE.SRGBColorSpace,
       ),
     );
   }
-  if (s < 0.08) {
-    // Grey roofs become warm cream or cool stone.
-    s = 0.14;
-    h = l > 0.42 ? 0.1 : 0.6;
-  } else if (h < 0.11 || h > 0.94) {
-    // Reds and browns (brick, brownstone) get rich and warm.
-    s = Math.min(0.68, s * 2.2 + 0.15);
-  } else s = Math.min(0.8, s * 2.4 + 0.12);
+  // Scans are hazy and a little flat: lift saturation gently, keep the hue.
+  s = s < 0.08 ? s : Math.min(0.6, s * 1.35 + 0.04);
   l =
     kind === "roof"
-      ? Math.min(0.86, Math.max(0.58, 0.32 + l * 0.8))
-      : Math.min(0.84, Math.max(0.42, 0.18 + l * 1.0));
+      ? Math.min(0.85, Math.max(0.16, 0.05 + l * 1.1))
+      : Math.min(0.86, Math.max(0.3, 0.1 + l * 1.05));
   return hex(c.setHSL(h, s, l, THREE.SRGBColorSpace));
 }
 

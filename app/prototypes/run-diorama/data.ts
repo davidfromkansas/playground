@@ -69,7 +69,7 @@ export const palette = {
   park: "#7fcc5c",
   forest: "#4fa34f",
   farm: "#d6cf8f",
-  sand: "#e8d9a8",
+  sand: "#eee4c8",
   snow: "#f4f7f8",
   wetland: "#7fbf8f",
   pitch: "#7dbb6a",
