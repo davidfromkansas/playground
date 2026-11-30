@@ -90,7 +90,7 @@ export const palette = {
   base: "#3f3328",
   wall: ["#efe7da", "#e6d8c5", "#d9cdbd", "#f3eee6", "#d8c3a8", "#c9b8a3"],
   roof: ["#b7695a", "#8f8d89", "#a8a29a", "#c98f6a", "#7d7a76"],
-  canopy: ["#4caf50", "#5cbf4a", "#3e9e45", "#74c94f"],
+  canopy: ["#4f9447", "#5e9f4a", "#41853f", "#6fa852"],
   trunk: "#7a5a3c",
   rooftop: "#e6e2da",
   tank: "#b07a4f",
