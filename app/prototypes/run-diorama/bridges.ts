@@ -9,15 +9,35 @@ const SIDE = "#e9e4da";
 const RAIL = "#f5f2ec";
 const CABLE = "#f1ede4";
 
+/** A bridge tower, placed along its whole bridge's axis. */
 type Tower = {
-  p: Point;
-  dir: Point;
+  /** Distance along the axis. */
+  t: number;
   base: number;
   top: number;
   color: string;
-  width: number;
+  /** Leg positions across the axis. */
+  lo: number;
+  hi: number;
 };
-type Span = { road: Road; ids: number[]; towers: Tower[] };
+type Span = { road: Road; ids: number[] };
+/**
+ * A whole bridge: every piece of deck that runs beside another (carriageways,
+ * walkways, tracks), with one straight axis through them all.
+ */
+type Whole = {
+  spans: Span[];
+  /** Axis origin, direction and the direction across it. */
+  o: Point;
+  d: Point;
+  n: Point;
+  /** Extent along the axis, inside the cutout. */
+  from: number;
+  to: number;
+  towers: Tower[];
+  /** Where the main cables or stays reach along the axis. */
+  cable?: [number, number];
+};
 
 /** Resamples a line so no step is longer than `step` meters. */
 function resample(line: Point[], step: number): Point[] {
@@ -56,6 +76,8 @@ export class Bridges {
   private nodes: { p: Point; h: number; fixed: boolean; comp: number }[] = [];
   private edges: [number, number, number][] = [];
   private comps: { length: number }[] = [];
+  private wholes: Whole[] = [];
+  private wholeOf = new Map<Span, Whole>();
 
   constructor(
     roads: Road[],
@@ -91,7 +113,7 @@ export class Bridges {
           Math.hypot(b[0] - a[0], b[1] - a[1]),
         ]);
       }
-      this.spans.push({ road, ids, towers: [] });
+      this.spans.push({ road, ids });
     }
     // An end that only one piece uses joins an ordinary road: it is on land.
     for (const [id, count] of endCount)
@@ -99,6 +121,7 @@ export class Bridges {
         this.nodes[id].fixed = true;
     this.components();
     this.profile();
+    this.wholes = this.join();
     this.build();
   }
 
@@ -145,6 +168,122 @@ export class Bridges {
       }
       this.comps.push({ length });
     }
+  }
+
+  /**
+   * Joins pieces that run side by side into whole bridges, and gives each an
+   * axis (the main direction of all its deck points).
+   */
+  private join(): Whole[] {
+    const root = this.comps.map((_, i) => i);
+    const find = (i: number): number =>
+      root[i] === i ? i : (root[i] = find(root[i]));
+    const CELL = 30;
+    const grid = new Map<string, { p: Point; h: number; c: number }[]>();
+    for (const { road, ids } of this.spans)
+      road.line.forEach((p, i) => {
+        const key = `${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`;
+        const list = grid.get(key) ?? [];
+        list.push({ p, h: this.nodes[ids[i]].h, c: this.nodes[ids[i]].comp });
+        grid.set(key, list);
+      });
+    for (const [key, list] of grid) {
+      const [cx, cz] = key.split(",").map(Number);
+      for (let a = cx - 1; a <= cx + 1; a++)
+        for (let b = cz - 1; b <= cz + 1; b++)
+          for (const q of grid.get(`${a},${b}`) ?? [])
+            for (const r of list)
+              if (
+                find(q.c) !== find(r.c) &&
+                Math.abs(q.h - r.h) < 12 &&
+                Math.hypot(q.p[0] - r.p[0], q.p[1] - r.p[1]) < 30
+              )
+                root[find(q.c)] = find(r.c);
+    }
+    const by = new Map<number, Span[]>();
+    for (const sp of this.spans) {
+      const r = find(this.nodes[sp.ids[0]].comp);
+      by.set(r, [...(by.get(r) ?? []), sp]);
+    }
+    return [...by.values()].map((spans) => {
+      const pts = spans.flatMap((sp) => sp.road.line);
+      let mx = 0,
+        mz = 0;
+      for (const [x, z] of pts) {
+        mx += x / pts.length;
+        mz += z / pts.length;
+      }
+      let sxx = 0,
+        szz = 0,
+        sxz = 0;
+      for (const [x, z] of pts) {
+        sxx += (x - mx) ** 2;
+        szz += (z - mz) ** 2;
+        sxz += (x - mx) * (z - mz);
+      }
+      const a = 0.5 * Math.atan2(2 * sxz, sxx - szz);
+      const d: Point = [Math.cos(a), Math.sin(a)];
+      const w: Whole = {
+        spans,
+        o: [mx, mz],
+        d,
+        n: [-d[1], d[0]],
+        from: Infinity,
+        to: -Infinity,
+        towers: [],
+      };
+      for (const p of pts)
+        if (this.inside(p)) {
+          const t = this.along(w, p);
+          w.from = Math.min(w.from, t);
+          w.to = Math.max(w.to, t);
+        }
+      for (const sp of spans) this.wholeOf.set(sp, w);
+      return w;
+    });
+  }
+
+  private along(w: Whole, p: Point) {
+    return (p[0] - w.o[0]) * w.d[0] + (p[1] - w.o[1]) * w.d[1];
+  }
+
+  private aside(w: Whole, p: Point) {
+    return (p[0] - w.o[0]) * w.n[0] + (p[1] - w.o[1]) * w.n[1];
+  }
+
+  private at(w: Whole, t: number, s: number): Point {
+    return [w.o[0] + w.d[0] * t + w.n[0] * s, w.o[1] + w.d[1] * t + w.n[1] * s];
+  }
+
+  /** Height of the top deck at a distance along a whole bridge. */
+  private deckAt(w: Whole, t: number) {
+    let best = -Infinity,
+      near = Infinity,
+      nearH = 0;
+    for (const { road } of w.spans)
+      road.line.forEach((p, i) => {
+        const dt = Math.abs(this.along(w, p) - t);
+        const h = road.heights![i];
+        if (dt < STEP) best = Math.max(best, h);
+        if (dt < near) [near, nearH] = [dt, h];
+      });
+    return best > -Infinity ? best : nearH;
+  }
+
+  /** How far the decks reach either side of the axis near a point along it. */
+  private widthAt(w: Whole, t: number): [number, number] {
+    let lo = Infinity,
+      hi = -Infinity;
+    for (const { road } of w.spans) {
+      const half = deckHalf(road);
+      for (const p of road.line)
+        if (Math.abs(this.along(w, p) - t) < 20) {
+          const s = this.aside(w, p);
+          lo = Math.min(lo, s - half);
+          hi = Math.max(hi, s + half);
+        }
+    }
+    return lo < hi ? [lo, hi] : [-8, 8];
   }
 
   /**
@@ -221,7 +360,7 @@ export class Bridges {
 
   /** Reads deck heights and towers from the scan, then rebuilds. */
   measure(cap: Capture) {
-    const towers: (Tower & { span: Span; comp: number })[] = [];
+    const found: { w: Whole; t: number; top: number; color: string }[] = [];
     const sums = this.nodes.map(() => [0, 0]);
     for (const span of this.spans) {
       const { road, ids } = span;
@@ -275,17 +414,14 @@ export class Bridges {
       });
       // Towers: short runs of points standing far above the deck, only on
       // long bridges (a building beside a ramp is not a tower).
-      const comp = this.nodes[ids[0]].comp;
-      if (this.comps[comp].length < 250) continue;
+      const whole = this.wholeOf.get(span)!;
+      if (whole.to - whole.from < 250) continue;
       let run: number[] = [];
       const flush = () => {
         if (run.length && run.length <= 10) {
           let top = -Infinity,
             at = run[0];
           for (const i of run) if (peak[i] > top) [top, at] = [peak[i], i];
-          const a = road.line[Math.max(0, at - 1)],
-            b = road.line[Math.min(n - 1, at + 1)];
-          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
           const c = new THREE.Color().setRGB(
             ...colors[at],
             THREE.SRGBColorSpace,
@@ -298,16 +434,11 @@ export class Bridges {
             Math.min(0.82, Math.max(0.5, hsl.l + 0.15)),
             THREE.SRGBColorSpace,
           );
-          towers.push({
-            span,
-            comp,
-            p: road.line[at],
-            dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
-            base:
-              Math.min(this.ground(road.line[at]), this.nodes[ids[at]].h) - 1,
+          found.push({
+            w: whole,
+            t: this.along(whole, road.line[at]),
             top,
             color: "#" + c.getHexString(),
-            width: road.width,
           });
         }
         run = [];
@@ -325,25 +456,65 @@ export class Bridges {
     });
     this.smooth(3);
     this.apply();
-    for (const span of this.spans) span.towers = [];
-    // Parallel decks (roadway, walkway, tracks) see the same tower: keep one,
-    // on the widest deck, which also carries the cables. At most two a bridge.
-    towers.sort((a, b) => b.width - a.width || b.top - a.top);
-    const kept: typeof towers = [];
-    for (const t of towers) {
-      const twin = kept.find(
-        (k) => Math.hypot(k.p[0] - t.p[0], k.p[1] - t.p[1]) < 40,
+    for (const w of this.wholes)
+      this.place(
+        w,
+        found.filter((f) => f.w === w),
       );
-      if (twin) {
-        twin.top = Math.max(twin.top, t.top);
-        twin.width = Math.max(twin.width, t.width + 8);
-        continue;
-      }
-      if (kept.filter((k) => k.comp === t.comp).length >= 2) continue;
-      kept.push(t);
-    }
-    for (const t of kept) t.span.towers.push(t);
     this.build();
+  }
+
+  /**
+   * Towers for a whole bridge: tall spots the scan saw on any of its decks,
+   * grouped along the axis (parallel decks see the same tower). The two
+   * best-supported groups that stand well apart make a suspension bridge;
+   * a single one makes a cable-stayed bridge.
+   */
+  private place(w: Whole, found: { t: number; top: number; color: string }[]) {
+    w.towers = [];
+    w.cable = undefined;
+    const groups: { t: number; top: number; color: string; n: number }[] = [];
+    for (const f of [...found].sort((a, b) => a.t - b.t)) {
+      const g = groups[groups.length - 1];
+      if (g && f.t - g.t < 35) {
+        g.t = (g.t * g.n + f.t) / (g.n + 1);
+        g.n++;
+        if (f.top > g.top) [g.top, g.color] = [f.top, f.color];
+      } else groups.push({ ...f, n: 1 });
+    }
+    if (!groups.length) return;
+    groups.sort((a, b) => b.n - a.n || b.top - a.top);
+    const keep = [groups[0]];
+    const other = groups.find((g) => Math.abs(g.t - groups[0].t) > 80);
+    if (other) keep.push(other);
+    keep.sort((a, b) => a.t - b.t);
+    // All towers share one width, so the cables run straight.
+    let lo = Infinity,
+      hi = -Infinity;
+    for (const g of keep) {
+      const [l, h] = this.widthAt(w, g.t);
+      lo = Math.min(lo, l - 3);
+      hi = Math.max(hi, h + 3);
+    }
+    w.towers = keep.map((g) => {
+      const ground = Math.min(
+        this.ground(this.at(w, g.t, lo)),
+        this.ground(this.at(w, g.t, hi)),
+        this.deckAt(w, g.t),
+      );
+      return { t: g.t, top: g.top, color: g.color, lo, hi, base: ground - 1 };
+    });
+    const [A, B] = [w.towers[0], w.towers[w.towers.length - 1]];
+    if (w.towers.length === 2) {
+      const main = B.t - A.t;
+      w.cable = [
+        Math.max(w.from, A.t - main / 2),
+        Math.min(w.to, B.t + main / 2),
+      ];
+    } else {
+      const reach = Math.min(140, 2.2 * (A.top - this.deckAt(w, A.t)));
+      w.cable = [Math.max(w.from, A.t - reach), Math.min(w.to, A.t + reach)];
+    }
   }
 
   private build() {
@@ -371,13 +542,10 @@ export class Bridges {
         col.push(c.r, c.g, c.b);
       }
     };
-    const lines: number[] = [];
     const pillars: THREE.BufferGeometry[] = [];
     const towerParts: THREE.BufferGeometry[] = [];
     const cables: THREE.BufferGeometry[] = [];
 
-    const deckHalf = (r: Road) =>
-      (r.kind === "road" ? r.width + 2 : r.kind === "rail" ? 7 : 4.5) / 2;
     // Every deck sample in a coarse grid, so a railing that faces another
     // deck right beside it (a twin carriageway or walkway) can be left out
     // and the pair reads as one wide bridge.
@@ -408,18 +576,13 @@ export class Bridges {
               return true;
       return false;
     };
-    const towered = new Set(
-      this.spans
-        .filter((sp) => sp.towers.length)
-        .map((sp) => this.nodes[sp.ids[0]].comp),
-    );
-
-    for (const [si, { road, towers, ids }] of this.spans.entries()) {
+    for (const [si, span] of this.spans.entries()) {
+      const { road } = span;
+      const whole = this.wholeOf.get(span)!;
       const L = road.line,
         H = road.heights!;
       const half = deckHalf(road);
       const w = half * 2;
-      const hasTowers = towered.has(this.nodes[ids[0]].comp);
       const deckColor = DECK[road.kind];
       const across = (i: number): Point => {
         const a = L[Math.max(0, i - 1)],
@@ -480,10 +643,13 @@ export class Bridges {
           P(i, n0, half, h0 - 1.6),
           SIDE,
         );
-        // Piers hold up decks that have no towers.
+        // Piers hold up the deck, except where cables carry it.
         sincePier += STEP;
         const g = this.ground(L[i]);
-        if (!hasTowers && sincePier >= 48 && h0 - g > 5) {
+        const t = this.along(whole, L[i]);
+        const hung =
+          !!whole.cable && t > whole.cable[0] + 4 && t < whole.cable[1] - 4;
+        if (!hung && sincePier >= 48 && h0 - g > 5) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
           pier.rotateY(
@@ -493,97 +659,121 @@ export class Bridges {
           pillars.push(pier);
         }
       }
+    }
 
-      if (!towers.length) continue;
-      // Towers: two legs joined by beams, in the scan's stone or steel colour.
-      const yaw = (t: Tower) => Math.atan2(-t.dir[1], t.dir[0]);
-      for (const t of towers) {
-        const span = t.width / 2 + 3;
+    // Towers and cables belong to the whole bridge, not to each piece of
+    // deck: one row of towers square across every carriageway, and one
+    // straight pair of main cables along the bridge's axis.
+    for (const w of this.wholes) {
+      if (!w.towers.length || !w.cable) continue;
+      const yaw = Math.atan2(-w.d[1], w.d[0]);
+      const lo = Math.min(...w.towers.map((t) => t.lo)),
+        hi = Math.max(...w.towers.map((t) => t.hi));
+      const color = w.towers[0].color;
+      for (const t of w.towers) {
         const height = t.top - t.base;
+        const deck = this.deckAt(w, t.t) - t.base;
+        const mid = (lo + hi) / 2,
+          half = (hi - lo) / 2;
         const leg = (s: number) =>
           new THREE.BoxGeometry(5, height, 4.5).translate(0, height / 2, s);
         const beam = (y: number, h: number) =>
-          new THREE.BoxGeometry(5, h, span * 2 + 4.5).translate(0, y, 0);
-        const parts = [
-          leg(-span),
-          leg(span),
-          beam(height - 3, 6),
-          beam(height * 0.62, 4),
-        ];
-        const g = mergeGeometries(parts)!;
-        g.rotateY(yaw(t));
-        g.translate(t.p[0], t.base, t.p[1]);
-        const colors = new Float32Array(g.attributes.position.count * 3);
-        c.set(t.color);
-        for (let k = 0; k < colors.length; k += 3)
-          [colors[k], colors[k + 1], colors[k + 2]] = [c.r, c.g, c.b];
-        g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-        towerParts.push(g);
+          new THREE.BoxGeometry(4, h, half * 2 + 4.5).translate(0, y, 0);
+        const g = mergeGeometries([
+          leg(-half),
+          leg(half),
+          beam(height - 2.5, 5),
+          beam(deck + (height - deck) * 0.5, 3.5),
+          beam(deck - 2.5, 2.5),
+        ])!;
+        g.rotateY(yaw);
+        const [x, z] = this.at(w, t.t, mid);
+        g.translate(x, t.base, z);
+        towerParts.push(paint(g, color));
       }
-      // Main cables hang between tower tops and down to the deck ends.
-      const ordered = [...towers].sort((a, b) => {
-        const ia = L.indexOf(a.p),
-          ib = L.indexOf(b.p);
-        return ia - ib;
-      });
-      const anchors: { p: Point; h: number; idx: number }[] = [];
-      const first = L.findIndex((p) => this.inside(p));
-      let last = L.length - 1;
-      while (last > 0 && !this.inside(L[last])) last--;
-      // Side cables come down to the deck about half a main span out
-      // from each end tower (or where this piece of deck ends).
-      const tIdx = ordered.map((t) => L.indexOf(t.p));
-      const reach =
-        tIdx.length > 1
-          ? Math.round((tIdx[tIdx.length - 1] - tIdx[0]) / 2)
-          : 25;
-      const a0 = Math.max(first, tIdx[0] - reach),
-        a1 = Math.min(last, tIdx[tIdx.length - 1] + reach);
-      anchors.push({ p: L[a0], h: H[a0] + 1, idx: a0 });
-      for (const t of ordered)
-        anchors.push({ p: t.p, h: t.top - 2, idx: L.indexOf(t.p) });
-      anchors.push({ p: L[a1], h: H[a1] + 1, idx: a1 });
-      const half2 = t0Width(ordered) / 2 + 3;
-      for (let a = 0; a < anchors.length - 1; a++) {
-        const A = anchors[a],
-          B = anchors[a + 1];
-        if (B.idx <= A.idx) continue;
-        for (const s of [-half2, half2]) {
+      const [a0, a1] = w.cable;
+      const T = w.towers;
+      const sag = (u: number) => 4 * u * (1 - u);
+      const cableY = (t: number): number => {
+        if (T.length === 1) return -Infinity;
+        const [A, B] = T;
+        const deck = this.deckAt(w, t);
+        let y: number;
+        if (t < A.t) {
+          const d0 = this.deckAt(w, a0) + 1;
+          const u = (t - a0) / Math.max(1, A.t - a0);
+          y = d0 + (A.top - 1 - d0) * u - 0.06 * (A.top - d0) * sag(u);
+        } else if (t > B.t) {
+          const d1 = this.deckAt(w, a1) + 1;
+          const u = (a1 - t) / Math.max(1, a1 - B.t);
+          y = d1 + (B.top - 1 - d1) * u - 0.06 * (B.top - d1) * sag(u);
+        } else {
+          const u = (t - A.t) / Math.max(1, B.t - A.t);
+          const low = this.deckAt(w, (A.t + B.t) / 2) + 3;
+          const straight = A.top - 1 + (B.top - A.top) * u;
+          y = straight - ((A.top + B.top) / 2 - 1 - low) * sag(u);
+        }
+        return Math.max(y, deck + 1.5);
+      };
+      for (const s of [lo, hi]) {
+        if (T.length === 2) {
+          // Suspension: two main cables draped over the towers, with
+          // hangers straight down to the deck.
           const pts: THREE.Vector3[] = [];
-          for (let k = A.idx; k <= B.idx; k++) {
-            const t = (k - A.idx) / Math.max(1, B.idx - A.idx);
-            const n = across(k);
-            const straight = A.h + (B.h - A.h) * t;
-            const deck = H[k] + 2;
-            // Between two towers the cable sags almost to the deck.
-            const sag =
-              a > 0 && a < anchors.length - 2
-                ? (straight - deck) * 0.92 * Math.sin(Math.PI * t)
-                : 0;
-            const yv = Math.max(deck, straight - sag);
-            pts.push(
-              new THREE.Vector3(L[k][0] + n[0] * s, yv, L[k][1] + n[1] * s),
-            );
-            // Suspenders down to the deck.
-            if (k % 2 === 0 && yv - deck > 1.5)
-              lines.push(
-                L[k][0] + n[0] * s,
-                yv,
-                L[k][1] + n[1] * s,
-                L[k][0] + n[0] * s,
-                deck - 2,
-                L[k][1] + n[1] * s,
-              );
+          for (let t = a0; t <= a1 + 0.01; t += 4) {
+            const [x, z] = this.at(w, t, s);
+            pts.push(new THREE.Vector3(x, cableY(t), z));
           }
           if (pts.length >= 2)
             cables.push(
-              new THREE.TubeGeometry(
-                new THREE.CatmullRomCurve3(pts),
-                pts.length * 2,
-                1.1,
-                6,
+              paint(
+                new THREE.TubeGeometry(
+                  new THREE.CatmullRomCurve3(pts),
+                  pts.length * 2,
+                  1,
+                  6,
+                ),
+                color,
               ),
             );
+          for (let t = a0 + 8; t < a1 - 4; t += 8) {
+            if (T.some((tw) => Math.abs(tw.t - t) < 5)) continue;
+            const y = cableY(t),
+              deck = this.deckAt(w, t);
+            if (y - deck < 2) continue;
+            const [x, z] = this.at(w, t, s);
+            cables.push(
+              paint(
+                rod(
+                  new THREE.Vector3(x, deck, z),
+                  new THREE.Vector3(x, y, z),
+                  0.25,
+                ),
+                CABLE,
+              ),
+            );
+          }
+        } else {
+          // One tower: cable-stayed, a fan of straight stays to the deck.
+          const tw = T[0];
+          const [x0, z0] = this.at(w, tw.t, s);
+          for (const dir of [-1, 1])
+            for (let j = 1; ; j++) {
+              const t = tw.t + dir * j * 11;
+              if (dir < 0 ? t < a0 : t > a1) break;
+              const [x, z] = this.at(w, t, s);
+              const top = tw.top - 3 - Math.min(j, 10) * 0.9;
+              cables.push(
+                paint(
+                  rod(
+                    new THREE.Vector3(x, this.deckAt(w, t) + 0.5, z),
+                    new THREE.Vector3(x0, top, z0),
+                    0.3,
+                  ),
+                  CABLE,
+                ),
+              );
+            }
         }
       }
     }
@@ -621,21 +811,7 @@ export class Bridges {
     };
     solid(pillars, SIDE);
     solid(towerParts);
-    solid(cables, CABLE);
-    if (lines.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
-      this.group.add(
-        new THREE.LineSegments(
-          g,
-          new THREE.LineBasicMaterial({
-            color: CABLE,
-            transparent: true,
-            opacity: 0.8,
-          }),
-        ),
-      );
-    }
+    solid(cables);
   }
 
   dispose() {
@@ -647,6 +823,32 @@ export class Bridges {
   }
 }
 
-function t0Width(towers: Tower[]) {
-  return towers.reduce((w, t) => Math.max(w, t.width), 0);
+/** Deck half-width: carriageway plus a walkway, or a track or path. */
+function deckHalf(r: Road) {
+  return (r.kind === "road" ? r.width + 2 : r.kind === "rail" ? 7 : 4.5) / 2;
+}
+
+/** Sets one vertex colour on every vertex, so parts can share a mesh. */
+function paint(g: THREE.BufferGeometry, color: string) {
+  const c = new THREE.Color(color);
+  const n = g.attributes.position.count;
+  const a = new Float32Array(n * 3);
+  for (let k = 0; k < a.length; k += 3)
+    [a[k], a[k + 1], a[k + 2]] = [c.r, c.g, c.b];
+  g.setAttribute("color", new THREE.BufferAttribute(a, 3));
+  return g;
+}
+
+/** A thin round rod from a to b. */
+function rod(a: THREE.Vector3, b: THREE.Vector3, r: number) {
+  const len = Math.max(0.01, a.distanceTo(b));
+  const g = new THREE.CylinderGeometry(r, r, len, 5, 1, true);
+  g.translate(0, len / 2, 0);
+  g.applyQuaternion(
+    new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      b.clone().sub(a).normalize(),
+    ),
+  );
+  return g.translate(a.x, a.y, a.z);
 }

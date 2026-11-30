@@ -4,7 +4,6 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { hash, pointInRing } from "./geo";
@@ -14,7 +13,6 @@ import { BuildingMesh } from "./building-geometry";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { pierMesh } from "./piers";
-import { ClayGradeShader, clayify } from "./clay-look";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
@@ -53,8 +51,8 @@ export class DioramaScene {
   private camera = new THREE.OrthographicCamera();
   private controls: OrbitControls;
   private root = new THREE.Group();
-  private sun = new THREE.DirectionalLight(0xfff6ec, 2.9);
-  private hemi = new THREE.HemisphereLight(0xe4ecf5, 0xb5ad9f, 1.35);
+  private sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  private hemi = new THREE.HemisphereLight(0xcfe4ff, 0x8a9a6a, 1.25);
   private sky?: Sky;
   private weather?: WeatherFx;
   private composer: EffectComposer;
@@ -99,8 +97,6 @@ export class DioramaScene {
   private reduced = false;
   private dirty = true;
   private frame = 0;
-  private clayAt = -1e9;
-  private grade: ShaderPass;
   private start = performance.now();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -120,8 +116,7 @@ export class DioramaScene {
     // For poking at the scene from devtools while tuning.
     (window as unknown as { __diorama?: unknown }).__diorama = this;
 
-    // Soft studio light: a warm key, a neutral sky fill and a neutral bounce,
-    // so buildings keep their true colours.
+    // Cool sky fill and a green bounce from the ground, against a warm sun.
     this.sun.position.set(-70, 120, 45);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
@@ -189,15 +184,6 @@ export class DioramaScene {
     };
     this.composer.addPass(this.ao);
     this.composer.addPass(new OutputPass());
-    // Dusty pastel grade and fine grain, like a photographed clay set.
-    this.grade = new ShaderPass(ClayGradeShader);
-    const gb = this.ao as unknown as {
-      normalTexture: THREE.Texture;
-      depthTexture: THREE.Texture;
-    };
-    this.grade.uniforms.tNormal.value = gb.normalTexture;
-    this.grade.uniforms.tDepth.value = gb.depthTexture;
-    this.composer.addPass(this.grade);
     this.frame = requestAnimationFrame(this.loop);
   }
 
@@ -207,9 +193,6 @@ export class DioramaScene {
     // Full screen resolution (up to 2×), so zoomed-out detail stays sharp.
     this.composer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.composer.setSize(width, height);
-    const pr = Math.min(2, window.devicePixelRatio);
-    this.grade.uniforms.resolution.value.set(width * pr, height * pr);
-    this.grade.uniforms.bevel.value = 3 * pr;
     const aspect = width / height;
     const halfH = Math.max(50, 74 / aspect);
     Object.assign(this.camera, {
@@ -248,10 +231,10 @@ export class DioramaScene {
     this.renderer.toneMappingExposure = 1.05;
     if (!sky) {
       this.sun.position.set(-70, 120, 45);
-      this.sun.color.set(0xfff6ec);
-      this.sun.intensity = 2.9;
-      this.hemi.intensity = 1.35;
-      this.hemi.color.set(0xe4ecf5);
+      this.sun.color.set(0xfff0d8);
+      this.sun.intensity = 3.1;
+      this.hemi.intensity = 1.25;
+      this.hemi.color.set(0xcfe4ff);
       this.water?.setSun(this.sun.position);
       this.water?.setWeather(null);
       this.dirty = true;
@@ -272,13 +255,13 @@ export class DioramaScene {
     // Warm and low near sunrise and sunset, white at midday, blue moonlight at night.
     const warm = THREE.MathUtils.smoothstep(sky.elevation, 2, 30);
     if (night) this.sun.color.set(0x9db4ff);
-    else this.sun.color.set(0xffa860).lerp(new THREE.Color(0xfff6ec), warm);
+    else this.sun.color.set(0xffa860).lerp(new THREE.Color(0xfff0d8), warm);
     const clouds = Math.min(1, sky.cloud);
     const dusk = night ? 0.25 : 0.55 + 0.45 * warm;
-    this.sun.intensity = 2.9 * dusk * (1 - 0.7 * clouds);
-    this.hemi.intensity = (night ? 0.55 : 1.35) * (1 + 0.35 * clouds);
+    this.sun.intensity = 3.1 * dusk * (1 - 0.7 * clouds);
+    this.hemi.intensity = (night ? 0.55 : 1.25) * (1 + 0.35 * clouds);
     this.hemi.color
-      .set(night ? 0x5a6a9a : 0xe4ecf5)
+      .set(night ? 0x5a6a9a : 0xcfe4ff)
       .lerp(new THREE.Color(0xd8dde2), clouds * 0.7);
     if (night) this.renderer.toneMappingExposure = 0.8;
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
@@ -1010,12 +993,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     )
       return;
     this.dirty = false;
-    // Anything added since the last check (tiles, rebuilt runs) gets the
-    // claymation finish before it is drawn.
-    if (now - this.clayAt > 400) {
-      clayify(this.scene);
-      this.clayAt = now;
-    }
     this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
   };
