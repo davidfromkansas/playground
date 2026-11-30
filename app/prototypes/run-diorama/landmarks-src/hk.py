@@ -142,14 +142,14 @@ def two_ifc():
     """2003, Cesar Pelli. 412 m, 88 storeys: a square of about 57 m with
     chamfered corners, stepping in four times toward a crown of upright fins
     round an open top. Silvery glass with pale vertical mullion stripes."""
-    glass = mat("ifc-glass", "#9aa8b3", 0.15, 0.45)
+    glass = mat("ifc-glass", "#b4c0c8", 0.15, 0.45)
     stripe = mat("ifc-stripe", "#dfe3e4", 0.45, 0.4)
     crown = mat("ifc-crown", "#e7e8e6", 0.45, 0.4)
 
     def plan(h, c):
         return [(h - c, -h), (h, -h + c), (h, h - c), (h - c, h), (-h + c, h), (-h, h - c), (-h, -h + c), (-h + c, -h)]
 
-    stages = [(0, 280, 28.5, 7.0), (280, 318, 26.0, 7.5), (318, 350, 23.5, 7.5), (350, 378, 21.0, 7.0), (378, 395, 18.5, 6.0)]
+    stages = [(0, 250, 28.5, 7.0), (250, 290, 27.0, 7.5), (290, 322, 25.0, 7.5), (322, 350, 23.0, 7.5), (350, 374, 21.0, 7.0), (374, 395, 18.5, 6.0)]
     for z0, z1, h, c in stages:
         loft(plan(h, c), plan(h, c), z0, z1, material=glass, name="stage")
         # Vertical stripes up each face and at the chamfers.
@@ -220,10 +220,12 @@ def observation_wheel():
         x, z = R * math.cos(a), hub + R * math.sin(a)
         box(2.4, 2.6, 2.6, at=(x, 0, z - 3.0), material=gondola, name="gondola")
         box(2.5, 2.7, 1.2, at=(x, 0, z - 2.4), material=glass, name="gondola-glass")
-    cyl(1.6, 4.4, at=(0, -2.2, hub), material=steel, seg=12).rotation_euler = (math.pi / 2, 0, 0)
+    hubd = cyl(5.0, 1.2, at=(0, 0, 0), material=white, seg=24)
+    hubd.rotation_euler = (math.pi / 2, 0, 0)
+    hubd.location = (0, 0.6, hub)
     for s in (-1, 1):
         for y in (-5, 5):
-            tube([(s * 14, y, 0), (0, y * 0.4, hub)], 0.9, white, seg=8, name="leg")
+            tube([(s * 22, y * 1.6, 0), (0, y * 0.4, hub)], 0.9, white, seg=8, name="leg")
     box(40, 22, 3, at=(0, -14, 0), material=base, name="terminal")
 
 

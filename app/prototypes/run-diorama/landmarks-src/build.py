@@ -7,7 +7,7 @@ import lm_lib
 
 OUT = os.path.join(os.path.dirname(__file__), "../../../../public/run-diorama/landmarks")
 PREVIEW = os.environ.get("PREVIEW_DIR")
-MODULES = ["nyc_brooklyn", "nyc_manhattan", "sf", "hk", "kyoto", "portland", "world"]
+MODULES = ["nyc_brooklyn", "nyc_manhattan", "sf", "hk", "kyoto", "portland", "world", "beaches"]
 models = {}
 for m in MODULES:
     models.update(importlib.import_module(m).MODELS)

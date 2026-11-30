@@ -655,6 +655,54 @@ export const LANDMARKS: Landmark[] = [
     size: [120, 80],
     fixed: true,
   },
+  // Beaches.
+  {
+    id: "henderson-beach",
+    name: "Henderson Beach State Park",
+    at: [30.3858, -86.445],
+    heading: 0,
+    size: [320, 90],
+    fixed: true,
+  },
+  {
+    id: "porsche-design-tower",
+    name: "Porsche Design Tower",
+    at: [25.9497, -80.1199],
+    heading: 0,
+    size: [42, 34],
+  },
+  {
+    id: "newport-fishing-pier",
+    name: "Newport Fishing Pier",
+    at: [25.933, -80.119],
+    heading: 0,
+    size: [287, 12],
+    fixed: true,
+  },
+  {
+    id: "st-armands-circle",
+    name: "St. Armands Circle",
+    at: [27.3217, -82.5776],
+    heading: 0,
+    size: [170, 170],
+    fixed: true,
+  },
+  {
+    id: "lido-beach-pavilion",
+    name: "Lido Beach pavilion",
+    at: [27.3122, -82.5783],
+    heading: -90,
+    size: [100, 100],
+    fixed: true,
+  },
+  {
+    id: "valencia-promenade",
+    name: "Patacona–Malvarrosa promenade",
+    at: [39.48, -0.3237],
+    heading: 90,
+    size: [420, 100],
+    fixed: true,
+  },
 ];
 
 /** The landmarks that reach into a diorama's square (bridges often cross its edge). */
