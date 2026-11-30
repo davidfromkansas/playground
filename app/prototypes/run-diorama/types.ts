@@ -136,6 +136,22 @@ export type MapFeatures = {
   waterways: Road[];
   /** Piers, breakwaters and groynes: decks standing just above the water. */
   piers?: Pier[];
+  /** Bridge towers, anchorages and outlines from OpenStreetMap, if loaded. */
+  bridgeParts?: BridgeParts | null;
+};
+
+/** A mapped bridge support: tower, anchorage or abutment, or pier. */
+export type BridgeSupport = {
+  kind: "pylon" | "abutment" | "pier";
+  ring: Point[];
+  /** Meters above the ground or water, where mapped. */
+  height?: number;
+  color?: string;
+};
+export type BridgeParts = {
+  supports: BridgeSupport[];
+  /** Bridge outlines (man_made=bridge) and their structure type. */
+  outlines: { ring: Point[]; structure?: string; name?: string }[];
 };
 
 /** A pier as an outline (`ring`) or, for narrow ones, a centre line. */

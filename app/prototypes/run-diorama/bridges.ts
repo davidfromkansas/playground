@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { topAt, type Capture } from "./google-samples";
-import type { Point, Road } from "./types";
+import type { BridgeParts, Point, Road } from "./types";
 
 const STEP = 6;
 const DECK = { road: "#5d636c", path: "#d9b98c", rail: "#7d746c" };
@@ -87,6 +87,12 @@ export class Bridges {
   private edges: [number, number, number][] = [];
   private comps: { length: number }[] = [];
   private towers: Tower[] = [];
+  private blocks: {
+    ring: Point[];
+    base: number;
+    top: number;
+    color: string;
+  }[] = [];
   private hangs: Hang[] = [];
 
   constructor(
@@ -95,6 +101,8 @@ export class Bridges {
     private size: number,
     /** Whether a point is open water (piers there need a reason to exist). */
     private water: (x: number, z: number) => boolean = () => false,
+    /** Mapped towers and anchorages; when present the scan isn't searched. */
+    private parts: BridgeParts | null = null,
   ) {
     const ends = new Map<string, number>();
     const endCount = new Map<number, number>();
@@ -133,6 +141,7 @@ export class Bridges {
         this.nodes[id].fixed = true;
     this.components();
     this.profile();
+    if (parts) this.fromMap(parts);
     this.build();
   }
 
@@ -307,8 +316,105 @@ export class Bridges {
     });
     this.smooth(3);
     this.apply();
-    this.findTowers(cap);
+    if (this.parts) {
+      // Mapped towers stay; only the deck heights under them changed.
+      for (const T of this.towers)
+        T.deck = this.nearestDeck([T.x, T.z])?.h ?? T.deck;
+      this.hangs = [];
+      this.pairTowers();
+    } else this.findTowers(cap);
     this.build();
+  }
+
+  /**
+   * Towers, anchorages and abutments exactly as mapped: each tower's
+   * footprint, height and colour come from OpenStreetMap
+   * (bridge:support=pylon), set square to the bridge whose deck passes
+   * through it. Towers just outside the square are kept (not drawn) so the
+   * cables between them still hang right.
+   */
+  private fromMap(parts: BridgeParts) {
+    this.towers = [];
+    this.blocks = [];
+    for (const sup of parts.supports) {
+      let cx = 0,
+        cz = 0;
+      for (const [x, z] of sup.ring) {
+        cx += x / sup.ring.length;
+        cz += z / sup.ring.length;
+      }
+      const near = this.nearestDeck([cx, cz], 60);
+      const ground = this.ground([cx, cz]);
+      if (sup.kind === "pylon" && near) {
+        const { d } = near;
+        let a0 = Infinity,
+          a1 = -Infinity,
+          b0 = Infinity,
+          b1 = -Infinity;
+        for (const [x, z] of sup.ring) {
+          const a = (x - cx) * d[0] + (z - cz) * d[1],
+            b = -(x - cx) * d[1] + (z - cz) * d[0];
+          a0 = Math.min(a0, a);
+          a1 = Math.max(a1, a);
+          b0 = Math.min(b0, b);
+          b1 = Math.max(b1, b);
+        }
+        const am = (a0 + a1) / 2,
+          bm = (b0 + b1) / 2;
+        const height = sup.height ?? Math.max(30, (near.h - ground) * 2.2);
+        this.towers.push({
+          comp: near.comp,
+          x: cx + d[0] * am - d[1] * bm,
+          z: cz + d[1] * am + d[0] * bm,
+          d,
+          deck: near.h,
+          top: ground + height,
+          base: ground - 1,
+          color: sup.color ?? "#d6d0c4",
+          along: Math.min(40, Math.max(4, a1 - a0)),
+          across: [b0 - bm, b1 - bm],
+        });
+      } else if (sup.kind !== "pylon" && this.inside([cx, cz])) {
+        const top =
+          sup.kind === "pier" && near
+            ? near.h - 1.8
+            : ground + (sup.height ?? (near ? near.h - ground : 8));
+        if (top - ground > 0.5)
+          this.blocks.push({
+            ring: sup.ring,
+            base: ground - 1,
+            top,
+            color: sup.color ?? "#d6d0c4",
+          });
+      }
+    }
+    this.pairTowers();
+    console.info(
+      `Run Diorama: ${this.towers.length} mapped bridge towers, ${this.blocks.length} anchorages and piers, ${this.hangs.length} suspension spans.`,
+    );
+  }
+
+  /** The closest deck point: its bridge, direction and height. */
+  private nearestDeck([x, z]: Point, r = Infinity) {
+    let best: { comp: number; d: Point; h: number } | null = null,
+      bd = r;
+    for (const { road, ids } of this.spans) {
+      const L = road.line;
+      L.forEach((p, i) => {
+        const dist = Math.hypot(p[0] - x, p[1] - z);
+        if (dist >= bd) return;
+        const a = L[Math.max(0, i - 1)],
+          b = L[Math.min(L.length - 1, i + 1)];
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        bd = dist;
+        best = {
+          comp: this.nodes[ids[i]].comp,
+          d: [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
+          h: road.heights![i],
+        };
+      });
+    }
+    return best as { comp: number; d: Point; h: number } | null;
   }
 
   /**
@@ -632,7 +738,6 @@ export class Bridges {
     for (const { road, ids } of this.spans) {
       if (this.nodes[ids[0]].comp !== h.comp) continue;
       road.line.forEach((p, i) => {
-        if (!this.inside(p)) return;
         const t = (p[0] - h.o[0]) * h.d[0] + (p[1] - h.o[1]) * h.d[1],
           s = (p[0] - h.o[0]) * h.n[0] + (p[1] - h.o[1]) * h.n[1];
         if (s > h.lo - 6 && s < h.hi + 6) f(t, road.heights![i]);
@@ -813,6 +918,7 @@ export class Bridges {
     // Towers in the scan's footprint and colour: solid legs, with an
     // opening where each deck passes through and a solid top above it.
     for (const T of this.towers) {
+      if (!this.inside([T.x, T.z])) continue;
       const openings = this.lanesThrough(T);
       let [lo, hi] = T.across;
       for (const [o0, o1] of openings) {
@@ -848,6 +954,20 @@ export class Bridges {
       g.translate(T.x, 0, T.z);
       towerParts.push(paint(g, T.color));
     }
+    // Anchorages, abutments and mapped piers: their outlines, extruded.
+    const blockParts: THREE.BufferGeometry[] = [];
+    for (const B of this.blocks) {
+      const shape = new THREE.Shape(
+        B.ring.map(([x, z]) => new THREE.Vector2(x, -z)),
+      );
+      const g = new THREE.ExtrudeGeometry(shape, {
+        depth: B.top - B.base,
+        bevelEnabled: false,
+      });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, B.base, 0);
+      blockParts.push(paint(g, B.color));
+    }
     // Suspension: two main cables draped over the towers, hangers to the deck.
     for (const H of this.hangs) {
       const sag = (u: number) => 4 * u * (1 - u);
@@ -877,29 +997,36 @@ export class Bridges {
         return Math.max(y, deck + 1.5);
       };
       for (const s of [H.lo, H.hi]) {
-        const pts: THREE.Vector3[] = [];
+        // Only the part of each cable inside the square is drawn.
+        const runs: THREE.Vector3[][] = [[]];
         for (let t = H.a0; t <= H.a1 + 0.01; t += 4) {
           const [x, z] = at(t, s);
-          pts.push(new THREE.Vector3(x, cableY(t), z));
+          if (!this.inside([x, z])) {
+            if (runs[runs.length - 1].length) runs.push([]);
+            continue;
+          }
+          runs[runs.length - 1].push(new THREE.Vector3(x, cableY(t), z));
         }
-        if (pts.length >= 2)
-          cables.push(
-            paint(
-              new THREE.TubeGeometry(
-                new THREE.CatmullRomCurve3(pts),
-                pts.length * 2,
-                0.9,
-                6,
+        for (const pts of runs)
+          if (pts.length >= 2)
+            cables.push(
+              paint(
+                new THREE.TubeGeometry(
+                  new THREE.CatmullRomCurve3(pts),
+                  pts.length * 2,
+                  0.9,
+                  6,
+                ),
+                H.color,
               ),
-              H.color,
-            ),
-          );
+            );
         for (let t = H.a0 + 8; t < H.a1 - 4; t += 8) {
           if (Math.abs(t) < 6 || Math.abs(t - H.len) < 6) continue;
           const y = cableY(t),
             deck = this.hangDeck(H, t);
           if (y - deck < 2) continue;
           const [x, z] = at(t, s);
+          if (!this.inside([x, z])) continue;
           cables.push(
             paint(
               rod(
@@ -947,6 +1074,7 @@ export class Bridges {
     };
     solid(pillars, SIDE);
     solid(towerParts);
+    solid(blockParts);
     solid(cables);
   }
 

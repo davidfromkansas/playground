@@ -49,12 +49,17 @@ export function overpassQuery(f: Frame) {
 out geom qt;`;
 }
 
+/** Loads a frame's map features from the fastest Overpass server. */
+export function loadFeatures(f: Frame): Promise<MapFeatures> {
+  return overpass(overpassQuery(f)).then((json) => parseFeatures(json, f));
+}
+
 /**
  * Asks the servers in a staggered race: the next one starts when one fails or
  * every few seconds, and the first good answer wins and cancels the rest.
  */
-export function loadFeatures(f: Frame): Promise<MapFeatures> {
-  const body = new URLSearchParams({ data: overpassQuery(f) });
+export function overpass(query: string): Promise<{ elements?: Element[] }> {
+  const body = new URLSearchParams({ data: query });
   const controllers: AbortController[] = [];
   let next = 0,
     failed = 0,
@@ -79,7 +84,7 @@ export function loadFeatures(f: Frame): Promise<MapFeatures> {
           if (!Array.isArray(json.elements)) throw new Error("Bad answer");
           if (settled) return;
           finish();
-          resolve(parseFeatures(json, f));
+          resolve(json);
         })
         .catch(() => {
           if (settled) return;
@@ -94,9 +99,9 @@ export function loadFeatures(f: Frame): Promise<MapFeatures> {
   });
 }
 
-type Tags = Record<string, string>;
-type Geom = { lat: number; lon: number }[];
-type Element =
+export type Tags = Record<string, string>;
+export type Geom = { lat: number; lon: number }[];
+export type Element =
   | { type: "node"; lat: number; lon: number; tags?: Tags }
   | { type: "way"; geometry?: Geom; tags?: Tags }
   | {

@@ -1,6 +1,7 @@
 import { decodePolyline, project, squareAround } from "./geo";
 import { flatTerrain, flattenWater, loadTerrain } from "./elevation";
 import { loadFeatures } from "./osm";
+import { loadBridgeParts } from "./bridge-parts";
 import { loadOverture } from "./overture";
 import { loadLandcover } from "./landcover";
 import type { Run, SceneData } from "./types";
@@ -45,13 +46,24 @@ function build(run: Run, padding: number): SceneJob {
     .then((terrain): SceneData => ({ frame, route, terrain, features: null }));
   // Land cover is a bonus: without it the map still draws.
   const cover = loadLandcover(frame).catch(() => null);
+  // Mapped bridge towers and anchorages: also a bonus.
+  const bridges = loadBridgeParts(frame).catch((e) => {
+    console.warn("Bridge details didn't load:", e);
+    return null;
+  });
   // Overture's tiles first; the Overpass servers if they fail.
   const features = loadOverture(frame)
     .catch((e) => {
       console.warn("Overture failed, asking Overpass:", e);
       return loadFeatures(frame);
     })
-    .then((f) => cover.then((c) => ({ ...f, cover: c })));
+    .then((f) =>
+      Promise.all([cover, bridges]).then(([c, parts]) => ({
+        ...f,
+        cover: c,
+        bridgeParts: parts,
+      })),
+    );
   features.catch(() => {});
   // Chained after `base` so the full result never settles before the base one.
   const full = base.then((b) =>

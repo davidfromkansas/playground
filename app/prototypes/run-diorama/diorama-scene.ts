@@ -365,7 +365,26 @@ export class DioramaScene {
         if (i < 0 || j < 0 || i >= wet.width || j >= wet.height) return false;
         return wetPx[(j * wet.width + i) * 4] > 128;
       };
-      this.bridges = new Bridges(features.roads, y, f.size, isWater);
+      // Mapped bridge towers and anchorages are drawn by the bridges, so the
+      // same outlines aren't drawn again as buildings.
+      const supports = features.bridgeParts?.supports ?? [];
+      if (supports.length)
+        features.buildings = features.buildings.filter((b) => {
+          let cx = 0,
+            cz = 0;
+          for (const [x, z] of b.ring) {
+            cx += x / b.ring.length;
+            cz += z / b.ring.length;
+          }
+          return !supports.some((s) => pointInRing([cx, cz], s.ring));
+        });
+      this.bridges = new Bridges(
+        features.roads,
+        y,
+        f.size,
+        isWater,
+        features.bridgeParts?.supports.length ? features.bridgeParts : null,
+      );
       this.root.add(this.bridges.group);
       this.traffic = new Traffic(features.roads, y, f.size);
       this.root.add(this.traffic.mesh);
