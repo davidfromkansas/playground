@@ -37,8 +37,7 @@ type Options = {
 /** Hidden scans live on this layer, so only the capture cameras see them. */
 const PROBE_LAYER = 1;
 const MAX_CAPTURES = 6;
-/** Probe detail, in pixels of error at 1024 px: the quick pass, then the final one. */
-const COARSE = 7;
+/** Probe detail, in pixels of error at 1024 px. */
 const FINE = 2.5;
 
 /**
@@ -60,7 +59,6 @@ export class GoogleCity {
   private captures = 0;
   private captureTimer?: ReturnType<typeof setTimeout>;
   private pump?: ReturnType<typeof setInterval>;
-  private fineError = 0;
   /** The newest capture, so a rebuild of the same square can use it at once. */
   latest?: { capture: Capture; fine: boolean };
   keep(capture: Capture, fine: boolean) {
@@ -141,10 +139,10 @@ export class GoogleCity {
       cam.updateMatrixWorld();
       this.probeCam = cam;
       this.camera = cam;
-      // A quick coarse pass first, so the city can show within a few
-      // seconds, then the fine pass refines it (see scheduleCapture).
-      tiles.errorTarget = COARSE / s;
-      this.fineError = FINE / s;
+      // Full detail straight away: a coarser first pass measured almost
+      // nothing (building tops only come in the finer tiles) and only
+      // delayed the real one.
+      tiles.errorTarget = FINE / s;
       tiles.setCamera(cam);
       tiles.setResolution(cam, 1024, 1024);
     } else {
@@ -228,6 +226,17 @@ export class GoogleCity {
       let scene: THREE.Object3D = this.group;
       while (scene.parent) scene = scene.parent;
       if (!(scene as THREE.Scene).isScene) return;
+      // Loading can pause between levels of Google's tile tree. Look once
+      // more: if finer tiles are wanted, wait for those instead of capturing
+      // a half-loaded scan.
+      this.update();
+      // `stats` is public at runtime but missing from the library's types.
+      const st = (
+        this.tiles as unknown as {
+          stats: { queued: number; downloading: number; parsing: number };
+        }
+      ).stats;
+      if (st.queued + st.downloading + st.parsing > 0) return;
       this.captures++;
       const { scale, rootY, size } = this.opts.clay;
       const result = capture(this.renderer, scene as THREE.Scene, {
@@ -236,13 +245,9 @@ export class GoogleCity {
         size,
         planes: this.planes,
       });
-      const fine = !this.fineError || this.tiles.errorTarget <= this.fineError;
-      this.opts.onCapture?.(result, fine);
-      // After the quick pass, load the full detail; its capture follows.
-      if (this.fineError && this.tiles.errorTarget > this.fineError) {
-        this.tiles.errorTarget = this.fineError;
-        this.opts.onChange();
-      }
+      this.opts.onCapture?.(result, true);
+      // The square is fully loaded: no need to keep driving the queues.
+      clearInterval(this.pump);
     }, 120);
   }
 
