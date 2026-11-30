@@ -47,6 +47,8 @@ export function DioramaView({
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [sky, setSky] = useState<Sky | null>(null);
+  /** When this run started loading, for the timings in the console. */
+  const started = useRef(0);
   /** The run whose map data has finished loading (guards a stale reveal). */
   const [readyFor, setReadyFor] = useState<string | null>(null);
   /** The model looks finished (Google's scan has shaped it, if used). */
@@ -90,8 +92,17 @@ export function DioramaView({
     setCredits("");
     if (tilesKey === undefined) return;
     // Wait briefly so dragging the size slider doesn't fire a request per step.
+    started.current = performance.now();
     const timer = setTimeout(() => {
       const job = sceneFor(run, padding);
+      const at = () =>
+        `${((performance.now() - started.current) / 1000).toFixed(1)} s`;
+      job.base
+        .then(() => console.info(`Run Diorama: ground ready at ${at()}`))
+        .catch(() => {});
+      job.full
+        .then(() => console.info(`Run Diorama: map data ready at ${at()}`))
+        .catch(() => {});
       // Bridge towers that arrive after the model is shown are added then.
       job.later
         .then((data) => {
@@ -198,7 +209,12 @@ export function DioramaView({
     return () => clearTimeout(t);
   }, [revealed, done]);
   useEffect(() => {
-    if (revealed && readyFor === run.id) revealedCb.current?.(run);
+    if (revealed && readyFor === run.id) {
+      console.info(
+        `Run Diorama: shown after ${((performance.now() - started.current) / 1000).toFixed(1)} s`,
+      );
+      revealedCb.current?.(run);
+    }
   }, [revealed, run, readyFor]);
   const step = status.state === "loading" ? 0 : done ? 2 : 1;
   // Options apply to each new build; the route starts drawing on reveal.

@@ -534,7 +534,7 @@ export class DioramaScene {
     );
     this.bridges?.measure(cap);
     console.info(
-      `Run Diorama: measured ${measured} of ${Math.min(features.buildings.length, MAX_BUILDINGS)} buildings from Google's scan, ${roofs.length} rooftop items.`,
+      `Run Diorama: scan applied at ${Math.round(performance.now())} ms; measured ${measured} of ${Math.min(features.buildings.length, MAX_BUILDINGS)} buildings from Google's scan, ${roofs.length} rooftop items.`,
     );
     const visible = this.opts.buildings;
     for (const old of [this.buildingsMesh, this.rooftopGroup]) {
