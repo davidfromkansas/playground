@@ -81,10 +81,14 @@ def porsche_design_tower():
 
 
 def newport_pier():
-    """Newport Fishing Pier, Sunny Isles Beach: a 287 m concrete pier on piles
-    straight out into the Atlantic (+x), with a small widened end."""
-    concrete = mat("np-concrete", "#d6d1c6", 0.88)
-    pile = mat("np-pile", "#a9a396", 0.9)
+    """Newport Fishing Pier, Sunny Isles Beach: a 287 m pier on dark timber
+    bents straight out into the Atlantic (+x), with a small widened end and
+    the red-brown pier house with its sign at the shore end."""
+    concrete = mat("np-concrete", "#a8957c", 0.9)
+    pile = mat("np-pile", "#4e4236", 0.9)
+    house = mat("np-house", "#7a3a2c", 0.85)
+    roof_m = mat("np-roof", "#d9d6cf", 0.7)
+    sign = mat("np-sign", "#c8452f", 0.7)
     rail = mat("np-rail", "#e9e7e1", 0.6, 0.2)
     L, W, z = 287.0, 5.4, 5.0
     box(L, W, 0.6, at=(0, 0, z - 0.6), material=concrete, name="deck")
@@ -99,6 +103,16 @@ def newport_pier():
     box(0.1, 12, 1.1, at=(L / 2, 0, z), material=rail, name="rail")
     for k in range(8):
         cyl(0.08, 3.5, at=(-L / 2 + 20 + k * 35, W / 2, z), material=rail, seg=4)
+    # Cross bracing on every bent.
+    for x in range(int(-L / 2), int(L / 2), 8):
+        tube([(x, -W / 2 + 0.4, 0.5), (x, W / 2 - 0.4, z - 1.2)], 0.12, pile, seg=3)
+    # Pier house and the arched sign over the entrance.
+    hx = -L / 2 + 8
+    box(12, 10, 4.2, at=(hx, 0, z), material=house, name="pier-house")
+    gable(13, 11, 2.0, at=(hx, 0, z + 4.2), material=roof_m, name="pier-house-roof")
+    for y in (-W / 2 + 0.3, W / 2 - 0.3):
+        cyl(0.12, 4.2, at=(hx + 9, y, z), material=rail, seg=4)
+    box(0.3, W, 1.0, at=(hx + 9, 0, z + 3.6), material=sign, name="sign")
 
 
 def st_armands_circle():
@@ -117,6 +131,17 @@ def st_armands_circle():
         box(46, 3, 0.3, at=(23 * math.cos(a), 23 * math.sin(a), 0), material=walk, rot=a, name="path")
     cyl(6, 0.35, at=(0, 0, 0), material=walk, seg=20)
     cyl(2.2, 1.2, at=(0, 0, 0.35), material=marble, seg=12, name="fountain")
+    # The park is thick with shade trees and clipped hedges between the palms.
+    oak = mat("sa-oak", "#3f6a34", 0.85)
+    rng = random.Random(7)
+    for _ in range(34):
+        a, r = rng.uniform(0, 2 * math.pi), rng.uniform(9, 42)
+        x, y = r * math.cos(a), r * math.sin(a)
+        if min(abs(x), abs(y)) < 2.5:
+            continue
+        h = rng.uniform(4, 7)
+        cyl(0.3, h * 0.5, at=(x, y, 0.25), material=trunk, seg=5)
+        dome(rng.uniform(2.8, 4.2), at=(x, y, 0.25 + h * 0.45), material=oak, squash=0.8, seg=7)
     for k in range(10):
         a = k * 2 * math.pi / 10
         _palm(38 * math.cos(a), 38 * math.sin(a), 0.25, 10, leaf, trunk)
@@ -185,6 +210,19 @@ def valencia_promenade():
         _palm(x, 13.5, 0.6, 10, leaf, trunk)
         cyl(0.12, 5, at=(x + 6, 0, 0.6), material=lamp, seg=5)
         box(0.6, 0.6, 0.4, at=(x + 6, 0, 5.6), material=light, name="lamp")
+    # The boat fountain: a white boat in a round pool under a tall curved
+    # steel mast that sheds a curtain of water.
+    steel = mat("vp-steel", "#b9bdbf", 0.35, 0.6)
+    water = mat("vp-water", "#7fc3d3", 0.15)
+    boat = mat("vp-boat", "#eeece6", 0.6)
+    cyl(9, 0.8, at=(0, 6, 0.6), material=paving2, seg=24, name="pool-rim")
+    cyl(8.2, 0.85, at=(0, 6, 0.6), material=water, seg=24, name="pool")
+    box(9, 2.2, 1.4, at=(0, 6, 1.2), material=boat, name="boat-hull")
+    box(1.2, 1.6, 1.4, at=(5.0, 6, 1.6), material=boat, name="boat-bow")
+    pts = [(-1 + 9 * t, 6, 2.6 + 15 * math.sin(t * math.pi * 0.62)) for t in [k / 8 for k in range(9)]]
+    tube(pts, 0.18, steel, seg=5, name="mast")
+    tube([(-1, 6, 2.6), (-1, 6, 14)], 0.14, steel, seg=5, name="mast-post")
+    box(0.2, 1.4, 9, at=(6.5, 6, 2.0), material=water, name="water-curtain")
     # Timber walkways across the sand to the water.
     for x in (-150, -50, 50, 150):
         box(2.2, 60, 0.15, at=(x, -36, 0.15), material=wood, name="walkway")
