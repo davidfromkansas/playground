@@ -134,6 +134,10 @@ RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of r
 
 `/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The page then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
 
+### Other people (Login with Strava)
+
+Built in but off while the prototype is private. `app/api/run-diorama/access.ts` decides who is asking: the playground owner (password session, or local dev) or, only once `run-diorama` is published (metadata `public`, which puts it in `lib/public-slugs.generated.json`), a guest. The middleware then lets `/api/run-diorama/*` through and each route checks for itself. Guests see only the runs of the Strava account they connected in their own browser: never `RUN_DIORAMA_RUNS`, never `STRAVA_REFRESH_TOKEN`, and the Google key only if `RUN_DIORAMA_GUEST_TILES=1`. Land cover needs a Strava sign-in for guests. `strava-bar.tsx` shows the connect button, a "View on Strava" link for the run on show (Strava brand guidelines), and Sign out for guests (`POST /api/run-diorama/strava/logout`). Connect and callback remember which page to return to (`/prototypes/run-diorama` or `/p/run-diorama`). New Strava API apps allow one athlete until Strava approves a capacity increase.
+
 ## Loading state
 
 The half-built model never shows. `diorama-loader.tsx` covers the canvas with the run's own route tracing itself (an SVG of the polyline with an animated dash), the run name, the current step ("Shaping the ground", "Adding streets and buildings", "Sculpting the buildings") and three step dots. `DioramaScene.onSettled` fires once per build when the model looks finished: straight away for map models, or after Google's scan first shapes the toy buildings (or the tiles fail). The view reveals the canvas (fade and slight scale-up, 1 s) when the full data is in and the scene has settled; the route then starts drawing. If a finishing step stalls it reveals anyway after 12 s (or 60 s with no map data, with a small "Still adding streets and buildings…" pill).
@@ -170,6 +174,7 @@ The half-built model never shows. `diorama-loader.tsx` covers the canvas with th
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `strava-bar.tsx` — Strava connect button, "View on Strava" link and sign-out.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.
 - `clay-look.ts` — the claymation surface finish applied to every lit material.
 - `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).

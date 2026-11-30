@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COOKIE, valid } from "@/lib/session";
-import { COOKIE_PATH, STATE_COOKIE, credentials, redirectUri } from "../strava";
+import { access } from "../../access";
+import {
+  BACK_COOKIE,
+  COOKIE_PATH,
+  STATE_COOKIE,
+  credentials,
+  pageFor,
+  redirectUri,
+} from "../strava";
 
-/** Sends the signed-in owner to Strava to allow reading their runs. */
+/** Sends the visitor to Strava to allow reading their runs. */
 export async function GET(req: NextRequest) {
-  if (
-    process.env.NODE_ENV === "production" &&
-    !(await valid(
-      req.cookies.get(COOKIE)?.value || "",
-      process.env.PLAYGROUND_PASSWORD || "",
-    ))
-  )
+  if (!(await access(req)))
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const c = credentials();
   if (!c)
@@ -30,6 +31,13 @@ export async function GET(req: NextRequest) {
   }).toString();
   const res = NextResponse.redirect(url);
   res.cookies.set(STATE_COOKIE, state, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: COOKIE_PATH,
+    maxAge: 600,
+  });
+  res.cookies.set(BACK_COOKIE, pageFor(req.nextUrl.searchParams.get("back")), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

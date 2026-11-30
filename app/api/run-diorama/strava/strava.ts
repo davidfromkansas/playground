@@ -12,6 +12,11 @@ import type { Run } from "@/app/prototypes/run-diorama/types";
 export const TOKEN_COOKIE = "run-diorama-strava";
 export const STATE_COOKIE = "run-diorama-strava-state";
 export const COOKIE_PATH = "/api/run-diorama";
+export const BACK_COOKIE = "run-diorama-strava-back";
+/** Where Run Diorama lives: the private gallery page, or its public page. */
+const PAGES = ["/prototypes/run-diorama", "/p/run-diorama"];
+export const pageFor = (back: string | null | undefined) =>
+  PAGES.includes(back ?? "") ? back! : PAGES[0];
 
 export type Tokens = { refresh: string; access: string; expires: number };
 
@@ -163,5 +168,7 @@ export async function allRuns(access: string, refresh: string) {
     if (list.length < 200) break;
   }
   cache.set(refresh, { at: Date.now(), runs });
+  // Keep memory bounded when many people sign in.
+  if (cache.size > 200) cache.delete(cache.keys().next().value!);
   return runs;
 }

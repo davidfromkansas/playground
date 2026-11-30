@@ -11,6 +11,13 @@ export async function middleware(req: NextRequest) {
       ? NextResponse.next()
       : new NextResponse(null, { status: 404 });
   }
+  // A published Run Diorama lets anyone sign in with Strava; its routes
+  // check who is asking themselves (app/api/run-diorama/access.ts).
+  if (
+    path.startsWith("/api/run-diorama/") &&
+    (publicSlugs as string[]).includes("run-diorama")
+  )
+    return NextResponse.next();
   if (
     path.startsWith("/p/") ||
     path === "/login" ||

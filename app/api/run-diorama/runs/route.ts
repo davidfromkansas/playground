@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COOKIE, valid } from "@/lib/session";
+import { access } from "../access";
 import { runsSchema } from "@/app/prototypes/run-diorama/run-schema";
 import type { Run } from "@/app/prototypes/run-diorama/types";
 import {
@@ -13,7 +13,7 @@ import {
 } from "../strava/strava";
 
 /**
- * Serves David's runs, so GPS tracks never enter the public repository:
+ * Serves the visitor's runs, so GPS tracks never enter the public repository:
  * live from Strava when connected (see ../strava/strava.ts), plus any saved
  * in the RUN_DIORAMA_RUNS environment variable. Also hands over the Google
  * Map Tiles key (GOOGLE_MAP_TILES_KEY). Signed-in only.
@@ -23,18 +23,19 @@ import {
  */
 export async function GET(req: NextRequest) {
   try {
-    if (
-      process.env.NODE_ENV === "production" &&
-      !(await valid(
-        req.cookies.get(COOKIE)?.value || "",
-        process.env.PLAYGROUND_PASSWORD || "",
-      ))
-    )
+    const who = await access(req);
+    if (!who)
       return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-    const tilesKey = process.env.GOOGLE_MAP_TILES_KEY || null;
+    const owner = who === "owner";
+    // Guests get the Google key only if the owner allows it.
+    const tilesKey =
+      owner || process.env.RUN_DIORAMA_GUEST_TILES === "1"
+        ? process.env.GOOGLE_MAP_TILES_KEY || null
+        : null;
     let saved: Run[] = [];
     const raw = process.env.RUN_DIORAMA_RUNS;
-    if (raw) {
+    // Saved runs are the owner's: never shown to guests.
+    if (raw && owner) {
       const parsed = runsSchema.safeParse(JSON.parse(raw));
       if (parsed.success) saved = parsed.data;
     }
@@ -47,7 +48,8 @@ export async function GET(req: NextRequest) {
       strava = "available";
       const stored =
         (await unseal(req.cookies.get(TOKEN_COOKIE)?.value, c.secret)) ??
-        (process.env.STRAVA_REFRESH_TOKEN
+        // The owner's own token, likewise never used for guests.
+        (owner && process.env.STRAVA_REFRESH_TOKEN
           ? {
               refresh: process.env.STRAVA_REFRESH_TOKEN,
               access: "",
@@ -73,7 +75,7 @@ export async function GET(req: NextRequest) {
       (a, b) => (b.start ?? b.date).localeCompare(a.start ?? a.date),
     );
     const res = NextResponse.json(
-      { runs, tilesKey, strava },
+      { runs, tilesKey, strava, guest: !owner },
       { headers: noStore },
     );
     if (sealed) setTokens(res, sealed);

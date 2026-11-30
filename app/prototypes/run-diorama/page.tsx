@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { defaults, isSettings, sampleRuns, storageKey } from "./data";
 import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
 import { RunCarousel } from "./run-carousel";
+import { StravaBar } from "./strava-bar";
 import { loadConfig, type StravaState } from "./load-runs";
 import type { Run, Settings } from "./types";
 
@@ -17,6 +17,7 @@ export default function RunDiorama() {
   const [tilesFailed, setTilesFailed] = useState(false);
   const [strava, setStrava] = useState<StravaState>("off");
   const [notice, setNotice] = useState("");
+  const [guest, setGuest] = useState(false);
   useEffect(() => {
     // Back from Strava's sign-in: say how it went, then tidy the address.
     const back = new URLSearchParams(location.search).get("strava");
@@ -38,6 +39,7 @@ export default function RunDiorama() {
       loadConfig().then((c) => {
         if (c.runs.length) setRuns(c.runs);
         setStrava(c.strava);
+        setGuest(c.guest);
       });
     };
     document.addEventListener("visibilitychange", refresh);
@@ -60,6 +62,7 @@ export default function RunDiorama() {
       if (c.runs.length) setRuns(c.runs);
       setTilesKey(c.tilesKey);
       setStrava(c.strava);
+      setGuest(c.guest);
     });
   }, []);
   function change(next: Settings) {
@@ -103,21 +106,7 @@ export default function RunDiorama() {
             run={run}
             pick={(id) => change({ ...settings, run: id })}
           />
-          {(strava === "available" || strava === "error" || notice) && (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
-              <span>
-                {notice ||
-                  (strava === "error"
-                    ? "Strava didn't answer just now, so this shows saved runs."
-                    : "Connect Strava to see every run, with new ones added automatically.")}
-              </span>
-              <Button asChild size="sm" variant="outline" className="min-h-11">
-                <a href="/api/run-diorama/strava/connect">
-                  {strava === "error" ? "Reconnect" : "Connect Strava"}
-                </a>
-              </Button>
-            </div>
-          )}
+          <StravaBar strava={strava} guest={guest} run={run} notice={notice} />
         </div>
         <DioramaControls
           settings={settings}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fromUrl } from "geotiff";
-import { COOKIE, valid } from "@/lib/session";
+import { access } from "../access";
+import { TOKEN_COOKIE } from "../strava/strava";
 
 /**
  * ESA WorldCover 2021 (10 m land cover for the whole world, CC BY 4.0) for
@@ -35,13 +36,9 @@ const tileName = (lat: number, lng: number) => {
 
 export async function GET(req: NextRequest) {
   try {
-    if (
-      process.env.NODE_ENV === "production" &&
-      !(await valid(
-        req.cookies.get(COOKIE)?.value || "",
-        process.env.PLAYGROUND_PASSWORD || "",
-      ))
-    )
+    const who = await access(req);
+    // Guests must have signed in with Strava to use it.
+    if (!who || (who === "guest" && !req.cookies.get(TOKEN_COOKIE)))
       return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     const q = req.nextUrl.searchParams;
     const [s, w, n, e] = ["s", "w", "n", "e"].map((k) => Number(q.get(k)));

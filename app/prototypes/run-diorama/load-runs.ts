@@ -6,6 +6,8 @@ export type Config = {
   runs: Run[];
   tilesKey: string | null;
   strava: StravaState;
+  /** A visitor signed in with Strava rather than the site's owner. */
+  guest: boolean;
 };
 
 const STATES: StravaState[] = ["off", "available", "connected", "error"];
@@ -14,7 +16,8 @@ const STATES: StravaState[] = ["off", "available", "connected", "error"];
 export async function loadConfig(): Promise<Config> {
   try {
     const res = await fetch("/api/run-diorama/runs", { cache: "no-store" });
-    if (!res.ok) return { runs: [], tilesKey: null, strava: "off" };
+    if (!res.ok)
+      return { runs: [], tilesKey: null, strava: "off", guest: false };
     const json = await res.json();
     const parsed = runsSchema.safeParse(json.runs);
     return {
@@ -24,8 +27,9 @@ export async function loadConfig(): Promise<Config> {
           ? json.tilesKey
           : null,
       strava: STATES.includes(json.strava) ? json.strava : "off",
+      guest: json.guest === true,
     };
   } catch {
-    return { runs: [], tilesKey: null, strava: "off" };
+    return { runs: [], tilesKey: null, strava: "off", guest: false };
   }
 }

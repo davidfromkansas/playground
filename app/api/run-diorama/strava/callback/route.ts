@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { COOKIE, valid } from "@/lib/session";
+import { access } from "../../access";
 import {
+  BACK_COOKIE,
   COOKIE_PATH,
+  pageFor,
   STATE_COOKIE,
   credentials,
   exchange,
@@ -11,19 +13,15 @@ import {
 
 /** Strava sends the owner back here; keep the token and return to the page. */
 export async function GET(req: NextRequest) {
-  const back = new URL("/prototypes/run-diorama", req.nextUrl.origin);
+  const back = new URL(
+    pageFor(req.cookies.get(BACK_COOKIE)?.value),
+    req.nextUrl.origin,
+  );
   const fail = (why: string) => {
     back.searchParams.set("strava", why);
     return NextResponse.redirect(back);
   };
-  if (
-    process.env.NODE_ENV === "production" &&
-    !(await valid(
-      req.cookies.get(COOKIE)?.value || "",
-      process.env.PLAYGROUND_PASSWORD || "",
-    ))
-  )
-    return fail("signin");
+  if (!(await access(req))) return fail("signin");
   const q = req.nextUrl.searchParams;
   const c = credentials();
   const state = req.cookies.get(STATE_COOKIE)?.value;
