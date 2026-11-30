@@ -6,11 +6,13 @@ import { WallControls } from "./wall-controls";
 import { EntropyPanel } from "./entropy-panel";
 import { KeyTools } from "./key-tools";
 import { useLavaRand } from "./use-lavarand";
+import { useManhattan } from "./use-manhattan";
 import type { Settings } from "./types";
 
 export default function LavaLampWall() {
   const [settings, setSettings] = useState(defaults);
   const lava = useLavaRand(settings.interval);
+  const manhattan = useManhattan();
   useEffect(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
@@ -34,10 +36,16 @@ export default function LavaLampWall() {
         Wall of Entropy<span>.</span>
       </h1>
       <p className="intro">
-        A wall of lava lamps, photographed every few seconds and turned into keys.
+        A wall of lava lamps at South Park Commons in Manhattan, under today’s real sun and weather, photographed every few seconds and turned into keys.
       </p>
       <div className="workbench">
-        <WallView settings={settings} onReady={lava.onReady} onPointer={lava.onPointer} />
+        <WallView
+          settings={settings}
+          conditions={manhattan.conditions}
+          weatherFailed={manhattan.weatherFailed}
+          onReady={lava.onReady}
+          onPointer={lava.onPointer}
+        />
         <WallControls settings={settings} change={change} />
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-2">

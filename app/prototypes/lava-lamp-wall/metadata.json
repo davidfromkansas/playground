@@ -1,9 +1,9 @@
 {
   "title": "Wall of Entropy",
-  "description": "A 3D wall of 100 lava lamps, recreating Cloudflare's LavaRand. Photos of the wall are hashed into a seed that makes real keys, passwords and encrypted messages.",
+  "description": "A 3D wall of 100 lava lamps with simulated wax, in South Park Commons NYC under the real sun and weather. Photos of the wall seed real keys, passwords and encrypted messages.",
   "tags": ["3D", "Cryptography"],
   "createdAt": "2026-11-30",
-  "updatedAt": "2026-11-30T15:00:00Z",
+  "updatedAt": "2026-11-30T16:30:00Z",
   "hidden": false,
   "public": false
 }
