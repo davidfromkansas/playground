@@ -259,7 +259,7 @@ def pier_17():
     a steel-framed rooftop, the concert stage canopy and the Seaport's old
     tall ship Wavertree moored alongside."""
     deck = mat("p17-deck", "#8d8478", 0.9)
-    glass = _glass("p17", "#7f97a3")
+    glass = _glass("p17", "#9fb4b2")
     frame = mat("p17-frame", "#4a4d50", 0.5, 0.6)
     roof = mat("p17-roof", "#9fa39f", 0.9)
     canopy = mat("p17-canopy", "#f2f1ec", 0.6)
@@ -270,12 +270,27 @@ def pier_17():
     _rails(-85, 85, -46, 46, 2.2, frame)
     # The building: 4 floors, 120 × 58, glass with a dark steel grid, open passage through the middle.
     W, D = 120.0, 58.0
+    # Photos: pale sea-green glass in tall folded (accordion) panels, a recessed
+    # timber-clad ground floor behind slim columns, and a light steel frame that
+    # rises above the roof edge.
+    wood_wall = mat("p17-timber", "#7d5a3e", 0.85)
+    fin = mat("p17-fin", "#b4c6c2", 0.2, 0.3)
     for xs, w in ((-34, 52), (34, 52)):
-        box(w, D, 20, at=(xs + 6, 0, 2.2), material=glass, name="block")
-        for i in range(int(w / 4) + 1):
-            box(0.35, D + 0.4, 20, at=(xs + 6 - w / 2 + i * 4, 0, 2.2), material=frame, name="mullion")
-        for z in (7.2, 12.2, 17.2):
-            box(w + 0.4, D + 0.4, 0.5, at=(xs + 6, 0, 2.2 + z - 2.2), material=frame, name="floor")
+        box(w - 2, D - 2, 5, at=(xs + 6, 0, 2.2), material=wood_wall, name="ground")
+        box(w, D, 15, at=(xs + 6, 0, 7.2), material=glass, name="block")
+        for i in range(int(w / 2) + 1):
+            x = xs + 6 - w / 2 + i * 2
+            box(0.5, D + 0.9, 15, at=(x, 0, 7.2), material=fin, name="fold")
+        for i in range(int(w / 8) + 1):
+            x = xs + 6 - w / 2 + i * 8
+            for sy in (-1, 1):
+                box(0.5, 0.5, 25.5, at=(x, sy * (D / 2 + 0.7), 2.2), material=frame, name="column")
+        for z in (12.2, 17.2):
+            box(w + 0.4, D + 0.4, 0.35, at=(xs + 6, 0, z), material=frame, name="floor")
+        for sy in (-1, 1):
+            box(w, 0.4, 0.4, at=(xs + 6, sy * (D / 2 + 0.7), 27.3), material=frame, name="top-rail")
+        for sx in (-1, 1):
+            box(0.4, D + 1.4, 0.4, at=(xs + 6 + sx * w / 2, 0, 27.3), material=frame, name="top-rail")
     box(W, D, 1.2, at=(6, 0, 22.2), material=roof, name="roof")
     # Rooftop: lawn, steel pergolas and the stage under a tensile canopy.
     box(50, 40, 0.3, at=(-18, 0, 23.4), material=mat("p17-lawn", "#6f9a4d", 0.95), name="roof-lawn")
@@ -300,19 +315,26 @@ def pier_25_26():
     """Hudson River Park's Pier 25 (mini golf, volleyball, lawn and play area)
     and Pier 26 (lawn, the tide deck of rocks and marsh, and its science
     playground), side by side off Tribeca."""
-    deck = mat("p25-deck", "#9a9184", 0.9)
+    deck = mat("p25-deck", "#b9b6ae", 0.9)
     lawn = mat("p25-lawn", "#76a050", 0.95)
     sand = mat("p25-sand", "#e2cfa2", 0.95)
     golf = mat("p25-golf", "#4f8f3c", 0.8)
     wood = mat("p25-wood", "#9a7754", 0.9)
     rail = mat("p25-rail", "#4a4d50", 0.5, 0.6)
-    rock = mat("p25-rock", "#7d7a73", 0.95)
+    rock = mat("p25-rock", "#8f8b82", 0.95)
     marsh = mat("p25-marsh", "#9aa35e", 0.95)
     leaf = mat("p25-leaf", "#4e7a3a", 0.9)
     # x points out into the river (west), so +y is south: Pier 25 at +y, Pier 26 at -y. Shore at x = -150.
-    for y0, L, w in ((60, 300, 34), (-60, 240, 40)):
+    # Photos: both piers are paved in a pale grey checkerboard; Pier 26's deck
+    # stops short and its tide deck steps down toward the water at the end.
+    for y0, L, w in ((60, 300, 34), (-60, 198, 40)):
         box(L, w, 2.0, at=(-150 + L / 2, y0, 0), material=deck, name="pier")
         _rails(-150, -150 + L, y0 - w / 2, y0 + w / 2, 2.0, rail)
+        tile = mat("p25-tile", "#8f8c86", 0.9)
+        for i in range(int(L / 6)):
+            for j in range(int(w / 6)):
+                if (i + j) % 2:
+                    box(6, 6, 0.06, at=(-150 + 3 + i * 6, y0 - w / 2 + 3 + j * 6, 2.0), material=tile, name="tile")
     # Pier 25: lawn, two volleyball courts, mini golf, play area, timber shade.
     box(80, 26, 0.2, at=(-100, 60, 2.0), material=lawn, name="lawn")
     for i in range(3):
@@ -364,6 +386,15 @@ def washington_square_arch():
         box(0.3, 3.2, 3.6, at=(s * (D / 2 + 0.15), 0, 14.4), material=shade, name="keystone")
         for side in (-1, 1):
             box(0.25, 3.0, 2.2, at=(s * (D / 2 + 0.12), side * 5.6, 14.6), material=shade, name="spandrel")
+    # Photos: a carved frieze band above the arch, round medallions high on
+    # both piers, the eagle over the keystone and an inscription panel in the attic.
+    for s in (-1, 1):
+        box(0.2, W, 1.6, at=(s * (D / 2 + 0.1), 0, 15.6), material=shade, name="frieze")
+        for side in (-1, 1):
+            m = cyl(1.3, 0.25, at=(s * (D / 2 + 0.12), side * 6.6, 10.6), material=shade, seg=16)
+            m.rotation_euler = (0, math.pi / 2, 0)
+        box(0.25, 2.4, 1.2, at=(s * (D / 2 + 0.2), 0, 16.0), material=marble, name="eagle")
+        box(0.15, W * 0.62, 1.8, at=(s * (D / 2 + 0.08), 0, H - 3.6), material=shade, name="inscription")
     # The two Washingtons in niches on the north (+x) face, one per pier.
     for side in (-1, 1):
         box(1.2, 3.4, 1.8, at=(D / 2 + 0.6, side * 6.5, 1.6), material=shade, name="pedestal")
@@ -391,6 +422,8 @@ def little_island():
     lawn = mat("li-lawn", "#6e9a47", 0.95)
     leaf = mat("li-leaf", "#4b7537", 0.9)
     leaf2 = mat("li-leaf2", "#7a9440", 0.9)
+    meadow = mat("li-meadow", "#9a9354", 0.95)
+    shrub = mat("li-shrub", "#5d7f3e", 0.95)
     seats = mat("li-seats", "#c9b28c", 0.9)
     # x out into the river (west), y along the shore. Grid of pots 12 × 11.
     nx, ny, step = 12, 11, 8.6
@@ -405,15 +438,16 @@ def little_island():
         for j in range(ny):
             x = -nx * step / 2 + (i + 0.5) * step
             y = -ny * step / 2 + (j + 0.5) * step
-            # Rounded corners of the island: skip the four outer corners.
-            if (i in (0, nx - 1)) and (j in (0, ny - 1)):
+            # Photos/aerials: a rounded, irregular outline, not a square grid.
+            u, v = (i + 0.5) / nx * 2 - 1, (j + 0.5) / ny * 2 - 1
+            if u * u + v * v > 1.05 or (u > 0.6 and v < -0.6):
                 continue
             h = height(x, y)
             cyl(0.75, h - 3.2, at=(x, y, 0), material=concrete_dark, seg=8)
             # The pot: flares from the stem to a near-square top (4 lobes, like a tulip).
             loft(ngon(1.0, 8, math.pi / 8, x, y), [(x + px, y + py) for px, py in [
                 (4.3, 0), (3.6, 3.6), (0, 4.3), (-3.6, 3.6), (-4.3, 0), (-3.6, -3.6), (0, -4.3), (3.6, -3.6)]], h - 3.2, h, material=concrete, name="tulip")
-            box(step, step, 0.5, at=(x, y, h), material=lawn, name="top")
+            box(step, step, 0.5, at=(x, y, h), material=(lawn, meadow, shrub)[(i * 7 + j * 3) % 3], name="top")
     # Trees and planting over the top.
     pts = []
     for i in range(0, nx, 2):
@@ -422,13 +456,20 @@ def little_island():
             y = -ny * step / 2 + (j + 0.5) * step
             pts.append((x, y, height(x, y) + 0.5))
     _trees(pts, 7, leaf)
-    _trees([(p[0] + 4, p[1] + 3, p[2]) for p in pts[::2]], 5, leaf2)
+    _trees([(p[0] + 4, p[1] + 3, p[2]) for p in pts], 5, leaf2)
+    _trees([(p[0] - 3, p[1] - 3.5, p[2]) for p in pts[1::2]], 4, mat("li-leaf3", "#8a6f3c", 0.9))
+    # The old pier's timber piles left standing in the water round the island.
+    pile = mat("li-pile", "#3b342c", 0.95)
+    for k in range(90):
+        a = k * 2.399
+        r = 0.62 + 0.25 * ((k * 37) % 11) / 11
+        cyl(0.25, 1.6 + (k % 3) * 0.4, at=(r * nx * step * 0.62 * math.cos(a), r * ny * step * 0.62 * math.sin(a), -0.4), material=pile, seg=5)
     # Amphitheatre in the south-west corner (+x, +y), stepping down to the stage.
-    cx, cy = nx * step / 2 - 14, ny * step / 2 - 14
+    cx, cy = nx * step / 2 - 30, ny * step / 2 - 30
     for k in range(7):
         r = 22 - k * 2.4
         z = height(cx, cy) - k * 1.6
-        cyl(r, 0.6, at=(cx + 6, cy + 6, max(4.5, z)), material=seats, seg=20)
+        cyl(r * 0.8, 0.6, at=(cx + 6, cy + 6, max(4.5, z)), material=seats, seg=20)
     # Two gangways to the shore (-x).
     for y in (-28, 28):
         box(36, 6, 0.6, at=(-nx * step / 2 - 18, y, 4.2), material=concrete, name="gangway")
@@ -439,8 +480,8 @@ def whitney():
     a tall, angled west wall to the river, the east side stepping down in
     terraces toward the High Line, and the glazed entrance under a cantilever
     on Gansevoort Street."""
-    steel = mat("wh-steel", "#9aa7b0", 0.45, 0.55)
-    steel_dark = mat("wh-steel-dark", "#7a8892", 0.45, 0.55)
+    steel = mat("wh-steel", "#c8d0d5", 0.45, 0.45)
+    steel_dark = mat("wh-steel-dark", "#a9b3b9", 0.45, 0.45)
     glass = _glass("whitney", "#6f8794")
     deck = mat("wh-terrace", "#b9b2a6", 0.9)
     # x runs crosstown toward the east; the river is at -x, the High Line at +x.
@@ -454,8 +495,18 @@ def whitney():
         box(w + 0.2, 46, 0.4, at=(x, 4, 6 + h), material=deck, name="terrace")
         box(0.3, 44, 2.6, at=(x - w / 2 - 0.15 + w, 4, 6 + h + 0.4), material=glass, name="terrace-glass")
     # Ribbon windows and the stair outside the east face.
-    for z in (14, 24, 34, 44):
-        box(36.3, 52.3, 1.6, at=(3, 3, z), material=glass, name="band")
+    # Photos: one deep glass band wraps the upper galleries, the roof slopes
+    # down toward the east in a big tilted plane, and a tall glazed stair core
+    # rises at the west end.
+    box(36.4, 52.4, 6.5, at=(3, 3, 30), material=glass, name="glass-band")
+    for i in range(10):
+        box(0.4, 52.8, 6.5, at=(-15 + i * 4, 3, 30), material=steel_dark, name="band-mullion")
+    loft([(-15, -23), (21, -23), (21, 29), (-15, 29)], [(-15, -23), (-6, -23), (-6, 29), (-15, 29)], 50, 60, material=steel, name="sloped-roof")
+    box(9, 12, 66, at=(-40, 22, 0), material=_glass("whitney-core", "#5d6f78"), name="stair-core")
+    for z in range(4, 66, 4):
+        box(9.4, 12.4, 0.4, at=(-40, 22, z), material=steel_dark, name="core-floor")
+    for i in range(30):
+        box(0.15, 52.6, 44, at=(-14.5 + i * 1.2, 3, 6), material=steel_dark, name="rib")
     for k in range(4):
         tube([(46, -14 + k * 3, 26 - k * 8), (52, -14 + k * 3, 18 - k * 8)], 0.6, steel_dark, seg=4)
     # Cantilevered entrance over the plaza on Gansevoort (south).
@@ -471,9 +522,9 @@ def high_line():
     lounge chairs; runs up the grid from Gansevoort Street."""
     steel = mat("hl-steel", "#3d4446", 0.6, 0.5)
     steel_rust = mat("hl-rust", "#6a4a38", 0.8, 0.3)
-    plank = mat("hl-plank", "#cfc8ba", 0.9)
-    grass = mat("hl-grass", "#8a9a55", 0.95)
-    grass2 = mat("hl-grass2", "#b0a463", 0.95)
+    plank = mat("hl-plank", "#c6c4bd", 0.9)
+    grass = mat("hl-grass", "#6c8c43", 0.95)
+    grass2 = mat("hl-grass2", "#93a35a", 0.95)
     leaf = mat("hl-leaf", "#4f7a3a", 0.9)
     wood = mat("hl-wood", "#9a6c45", 0.85)
     L, W, Z = 250.0, 11.0, 9.0
