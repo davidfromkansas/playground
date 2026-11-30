@@ -124,7 +124,7 @@ three (WebGL, OrbitControls, DRACOLoader), world-atlas + topojson-client (globe 
 
 ## Component Tree
 
-RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaBar only when Strava needs connecting) → Gallery (ring of run cards) and Diorama (DioramaView filling the view, top bar with Back, run details and previous/next).
+RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaCorner: a small official Connect with Strava button, lower right, only while this browser isn't connected) → Gallery (ring of run cards) and Diorama (DioramaView filling the view, top bar with Back, run details and previous/next).
 
 ## Clay globe
 
@@ -140,11 +140,11 @@ Mobile browsers (iOS Safari most of all) close a tab that holds too much image o
 
 ## Live Strava runs
 
-`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The globe then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
+`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The globe then shows a small "Connect with Strava" button in the lower-right corner (until connected; a browser that isn't connected only sees `RUN_DIORAMA_RUNS`): `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
 
 ### Other people (Login with Strava)
 
-Built in but off while the prototype is private. `app/api/run-diorama/access.ts` decides who is asking: the playground owner (password session, or local dev) or, only once `run-diorama` is published (metadata `public`, which puts it in `lib/public-slugs.generated.json`), a guest. The middleware then lets `/api/run-diorama/*` through and each route checks for itself. Guests see only the runs of the Strava account they connected in their own browser: never `RUN_DIORAMA_RUNS`, never `STRAVA_REFRESH_TOKEN`, and the Google key only if `RUN_DIORAMA_GUEST_TILES=1`. Land cover needs a Strava sign-in for guests. `strava-bar.tsx` shows Strava's official, unmodified "Connect with Strava" button and a small "Powered by Strava" logo (black in light mode, white in dark; files in `public/run-diorama/`), a "View on Strava" link for the run on show (Strava brand guidelines), and Sign out for guests (`POST /api/run-diorama/strava/logout`). Connect and callback remember which page to return to (`/prototypes/run-diorama` or `/p/run-diorama`). New Strava API apps allow one athlete until Strava approves a capacity increase.
+Built in but off while the prototype is private. `app/api/run-diorama/access.ts` decides who is asking: the playground owner (password session, or local dev) or, only once `run-diorama` is published (metadata `public`, which puts it in `lib/public-slugs.generated.json`), a guest. The middleware then lets `/api/run-diorama/*` through and each route checks for itself. Guests see only the runs of the Strava account they connected in their own browser: never `RUN_DIORAMA_RUNS`, never `STRAVA_REFRESH_TOKEN`, and the Google key only if `RUN_DIORAMA_GUEST_TILES=1`. Land cover needs a Strava sign-in for guests. `strava-bar.tsx` (`StravaCorner`) shows Strava's official, unmodified button, small, only while not connected; the diorama's top bar links "View on Strava" for the run on show (Strava brand guidelines). Connect and callback remember which page to return to (`/prototypes/run-diorama` or `/p/run-diorama`). New Strava API apps allow one athlete until Strava approves a capacity increase.
 
 ## Loading state
 
@@ -188,7 +188,7 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
-- `strava-bar.tsx` — Strava connect button, "View on Strava" link and sign-out.
+- `strava-bar.tsx` — the small Strava connect button.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.
 - `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
 - `run-globe.tsx`, `clay-globe.ts` — the full-screen globe, gallery and diorama view; `diorama-view.tsx` — the diorama canvas and its notes; `run-carousel.tsx` — `routePath` for the loader.

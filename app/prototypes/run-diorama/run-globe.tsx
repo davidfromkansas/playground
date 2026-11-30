@@ -6,7 +6,7 @@ import { ClayGlobe } from "./clay-globe";
 import { cityGroups, type CityGroup } from "./reel";
 import { decodePolyline } from "./geo";
 import { DioramaView } from "./diorama-view";
-import { StravaBar } from "./strava-bar";
+import { StravaCorner } from "./strava-bar";
 import { sceneFor } from "./scene-data";
 import { defaults } from "./data";
 import type { StravaState } from "./load-runs";
@@ -28,16 +28,12 @@ export function RunGlobe({
   tilesKey,
   dropTiles,
   strava,
-  guest,
-  notice,
 }: {
   runs: Run[];
   /** undefined until known; null means use the map models. */
   tilesKey: string | null | undefined;
   dropTiles: () => void;
   strava: StravaState;
-  guest: boolean;
-  notice: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const globe = useRef<ClayGlobe | null>(null);
@@ -114,7 +110,6 @@ export function RunGlobe({
   useEffect(() => globe.current?.setCities(cities), [cities]);
 
   const named = cities.filter((c) => c.place.city).length;
-  const ask = strava === "available" || strava === "error" || !!notice;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#fbf3e6_0%,#efdcc4_70%,#e6cfb3_100%)] dark:bg-[radial-gradient(ellipse_at_50%_40%,#2b2f45_0%,#1b1e2e_75%)]">
@@ -135,16 +130,7 @@ export function RunGlobe({
           {naming || "Pick a pin to open that place."}
         </p>
       </div>
-      {ask && (
-        <div className="absolute inset-x-4 bottom-4 mx-auto max-w-xl">
-          <StravaBar
-            strava={strava}
-            guest={guest}
-            run={runs[0]}
-            notice={notice}
-          />
-        </div>
-      )}
+      <StravaCorner strava={strava} />
       {hover && !open && (
         <div
           className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[130%] rounded-full bg-white/95 px-3 py-1.5 text-sm font-medium text-[#3b2a20] shadow-md dark:bg-[#2b2f45] dark:text-[#f3e6d3]"

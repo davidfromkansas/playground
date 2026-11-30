@@ -33,35 +33,23 @@ export function useRuns() {
     undefined,
   );
   const [strava, setStrava] = useState<StravaState>("off");
-  const [guest, setGuest] = useState(false);
-  const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    // Back from Strava's sign-in: say how it went, then tidy the address.
-    const back = new URLSearchParams(location.search).get("strava");
-    if (back) {
-      if (back !== "connected")
-        setNotice(
-          back === "denied" || back === "scope"
-            ? "Strava wasn't connected: reading activities needs to be allowed."
-            : "Strava couldn't be connected. Try again.",
-        );
+    // Back from Strava's sign-in: tidy the address.
+    if (new URLSearchParams(location.search).has("strava"))
       history.replaceState(null, "", location.pathname);
-    }
     let fresh = false;
     savedConfig().then((c) => {
       if (!c || fresh) return;
       setRuns(c.runs);
       setTilesKey(c.tilesKey);
       setStrava(c.strava);
-      setGuest(c.guest);
     });
     const apply = (c: Awaited<ReturnType<typeof loadConfig>>) => {
       fresh = true;
       if (c.runs.length) setRuns((prev) => keepSame(prev, c.runs));
       setTilesKey(c.tilesKey);
       setStrava(c.strava);
-      setGuest(c.guest);
       if (c.strava !== "error") saveConfig(c);
     };
     loadConfig().then(apply);
@@ -85,8 +73,6 @@ export function useRuns() {
     runs,
     tilesKey,
     strava,
-    guest,
-    notice,
     /** Google's tiles failed: fall back to map models for this visit. */
     dropTiles: () => setTilesKey(null),
   };
