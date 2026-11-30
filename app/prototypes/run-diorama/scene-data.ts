@@ -4,6 +4,7 @@ import { loadFeatures } from "./osm";
 import { loadBridgeParts } from "./bridge-parts";
 import { loadOverture } from "./overture";
 import { loadLandcover } from "./landcover";
+import { dropScene, readScene, writeScene } from "./scene-cache";
 import type { Run, SceneData } from "./types";
 
 const GRID = 160;
@@ -24,11 +25,30 @@ export function sceneFor(run: Run, padding: number): SceneJob {
   const key = `${run.id}:${padding}`;
   let job = cache.get(key);
   if (!job) {
-    job = build(run, padding);
+    job = cached(run, padding, key);
     cache.set(key, job);
     job.full.catch(() => cache.delete(key));
   }
   return job;
+}
+
+/** The browser's saved copy when there is one; otherwise a fresh load, saved when done. */
+function cached(run: Run, padding: number, key: string): SceneJob {
+  // The route is part of the key, so an edited run never reuses old data.
+  const id = `${key}:${run.polyline.length}:${run.polyline.slice(-24)}`;
+  const saved = readScene(id);
+  let fresh: SceneJob | null = null;
+  const load = () => (fresh ??= build(run, padding));
+  const base = saved.then((d) => d ?? load().base);
+  const full = saved.then((d) => {
+    if (d) return d;
+    const job = load();
+    job.full.then((f) => writeScene(id, f)).catch(() => {});
+    return job.full;
+  });
+  base.catch(() => {});
+  full.catch(() => dropScene(id));
+  return { base, full };
 }
 
 function build(run: Run, padding: number): SceneJob {

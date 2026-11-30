@@ -6,6 +6,7 @@ import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
+import { recallScan, rememberScan, scanKey } from "./scene-cache";
 import { hash, pointInRing } from "./geo";
 import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
@@ -310,7 +311,12 @@ export class DioramaScene {
     // With map data, Google's scan is only measured (toy city); without it,
     // the scan itself is shown, repainted as clay.
     const toy = !!tilesKey && !!features;
-    if (tilesKey) {
+    // Seen this square earlier in the visit: reuse its scan measurements.
+    const scanAt = scanKey(f.lat0, f.lng0, f.size);
+    const known = toy ? recallScan(scanAt) : undefined;
+    let credits = "";
+    if (known) this.onCredits(known.credits);
+    if (tilesKey && !known) {
       surface.visible = toy;
       const step = Math.max(1, Math.floor(data.route.length / 30));
       const probes = data.route
@@ -330,8 +336,16 @@ export class DioramaScene {
           size: f.size,
         },
         onChange: () => (this.dirty = true),
-        onCredits: (text) => this.onCredits(text),
-        onCapture: toy ? (c) => this.applyCapture(c) : undefined,
+        onCredits: (text) => {
+          credits = text;
+          this.onCredits(text);
+        },
+        onCapture: toy
+          ? (c) => {
+              rememberScan(scanAt, c, credits);
+              this.applyCapture(c);
+            }
+          : undefined,
         onFail: () => {
           console.warn(
             "Google 3D tiles failed to load; falling back to map models.",
@@ -412,6 +426,7 @@ export class DioramaScene {
     }
     this.routeMeshes(data.route, f.size, y);
     this.setOptions(this.opts);
+    if (known) this.applyCapture(known.capture);
     if (!toy) this.settle();
   }
 
