@@ -141,6 +141,12 @@ So the run never gets lost in the city (David, Nov 30). The city fade around the
 - The line is hot pink (`palette.route`), glows (emissive 0.8) and draws over everything (no depth test, render order 10–12) with a dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals), so buildings never hide it.
 - The light wall is a fairly solid ribbon with a bright top edge, and a white pulse runs its length every 7 s.
 
+## Landmarks
+
+Hand-built models of landmarks David runs past (he approved the list, Nov 30). Each is made in Blender's Python module from published dimensions (`landmarks-src/`, see its README), saved as a meshopt-compressed .glb in `public/run-diorama/landmarks/`, and listed with its coordinates, heading and footprint in `landmarks.ts`.
+
+When a diorama's square reaches a landmark, `landmarks.ts` lines it up with the map (a bridge on its mapped towers, a building on the mapped outline nearest the stored spot, turned to its walls), takes the city's own version off the map data (buildings in the footprint; a bridge's mapped deck, towers and anchorages), and the scene loads the model (once per visit), stands it on the lowest ground under it and clips it at the square's edges. Models show even when the map data fails to load.
+
 ## Opening shot
 
 When a run is shown (`DioramaView` reveal → `scene.playIntro()`), the camera rides just behind the ball, low and close (zoom 5.5), while the route draws over 8 s; it faces along the route using a short look-ahead and turns smoothly so GPS wiggles don't swing it. Then it eases back over 2.2 s to the usual corner overview and hands control to the viewer. The wall and flags are hidden close up and return during the pull-back. Any tap, click or scroll skips to the overview. Skipped under reduced motion.

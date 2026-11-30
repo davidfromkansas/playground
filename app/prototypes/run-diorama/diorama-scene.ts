@@ -17,6 +17,14 @@ import { BuildingMesh } from "./building-geometry";
 import { GoogleCity } from "./google-tiles";
 import { LiveWater, waterMask } from "./live-water";
 import { pierMesh } from "./piers";
+import {
+  clearFor,
+  landmarksIn,
+  edgePlanes,
+  loadLandmark,
+  place,
+  type Placement,
+} from "./landmarks";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
@@ -38,6 +46,13 @@ const PROP_SCALE = 1.4;
 const MAX_TREES = 7000;
 const MAX_BUILDINGS = 20000;
 const DRAW_MS = 7000;
+const NO_FEATURES = {
+  areas: [],
+  roads: [],
+  buildings: [],
+  trees: [],
+  waterways: [],
+};
 const HOLD_MS = 2500;
 /** The opening shot: chase the ball as the route draws, then pull back. */
 const CHASE_MS = 8000;
@@ -135,6 +150,8 @@ export class DioramaScene {
       alpha: true,
     });
     this.renderer.setPixelRatio(pixelRatio());
+    // Landmark models are clipped at the square's edges.
+    this.renderer.localClippingEnabled = true;
     // Filmic but colour-true, so the toy palette keeps its hues.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -400,6 +417,12 @@ export class DioramaScene {
     const sides = this.sides(t.heights, n, half, relief, t.min, thickness);
     this.root.add(sides);
 
+    // Stored landmark models stand in for the city's own versions; they
+    // show even when the map data couldn't load.
+    const landmarks = landmarksIn(f).map((l) =>
+      place(l, f, features ?? NO_FEATURES),
+    );
+    this.addLandmarks(landmarks, y);
     if (features && (!tilesKey || toy)) {
       this.toy = { features, y };
       // Bridges first: they resample their roads and set deck heights,
@@ -437,6 +460,7 @@ export class DioramaScene {
           }
           return !supports.some((s) => pointInRing([cx, cz], s.ring));
         });
+      clearFor(landmarks, features);
       this.bridges = new Bridges(
         features.roads,
         y,
@@ -1386,7 +1410,41 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     return best;
   }
 
+  /** Bumped on every rebuild, so a model that loads late is dropped. */
+  private landmarkGen = 0;
+
+  private edges = edgePlanes(WORLD / 2);
+
+  private addLandmarks(list: Placement[], y: (x: number, z: number) => number) {
+    const gen = this.landmarkGen;
+    for (const p of list) {
+      // Stand it on the lowest ground under its footprint (the water, for a bridge).
+      const probes = [...p.ring, [p.x, p.z] as const];
+      const ground = Math.min(...probes.map(([x, z]) => y(x, z)));
+      loadLandmark(p.landmark.id)
+        .then((model) => {
+          if (gen !== this.landmarkGen) return;
+          const m = model.clone();
+          // Cut off at the square's edges like the rest of the city.
+          m.traverse((o) => {
+            const mat = (o as THREE.Mesh).material as
+              THREE.Material | undefined;
+            if (mat) mat.clippingPlanes = this.edges;
+          });
+          m.position.set(p.x, ground, p.z);
+          m.rotation.y = p.turn;
+          m.userData.landmark = p.landmark.id;
+          this.root.add(m);
+          this.dirty = true;
+        })
+        .catch((e) =>
+          console.warn(`Run Diorama: landmark ${p.landmark.id} failed`, e),
+        );
+    }
+  }
+
   private clear() {
+    this.landmarkGen++;
     this.google?.dispose();
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
