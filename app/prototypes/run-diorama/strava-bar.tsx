@@ -51,13 +51,15 @@ export function StravaBar({
       </span>
       <div className="flex items-center gap-2">
         {ask && (
-          <a
-            href={connect}
-            className="inline-flex min-h-11 items-center rounded-md bg-[#FC5200] px-4 font-semibold text-white"
-          >
-            {strava === "error"
-              ? "Reconnect with Strava"
-              : "Connect with Strava"}
+          <a href={connect} className="inline-flex shrink-0">
+            {/* Strava's official button, unmodified. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/run-diorama/connect-with-strava.svg"
+              width={237}
+              height={48}
+              alt="Connect with Strava"
+            />
           </a>
         )}
         {guest && strava === "connected" && (
@@ -74,6 +76,22 @@ export function StravaBar({
           </form>
         )}
       </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/run-diorama/powered-by-strava-black.svg"
+        width={122}
+        height={12}
+        alt="Powered by Strava"
+        className="basis-full opacity-70 dark:hidden"
+      />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/run-diorama/powered-by-strava-white.svg"
+        width={122}
+        height={12}
+        alt="Powered by Strava"
+        className="hidden basis-full opacity-70 dark:block"
+      />
     </div>
   );
 }
