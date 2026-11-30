@@ -225,7 +225,7 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "pier-a-park",
     name: "Pier A Park",
-    at: [40.73775, -74.0258],
+    at: [40.73707, -74.02676],
     heading: 0,
     size: [180, 76],
     fixed: true,
@@ -440,7 +440,7 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "m-plus",
     name: "M+",
-    at: [22.3022, 114.1599],
+    at: [22.30078, 114.15906],
     heading: 10,
     size: [130, 100],
   },
@@ -496,7 +496,7 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "heian-torii",
     name: "Heian Shrine torii",
-    at: [35.0143, 135.7826],
+    at: [35.01257, 135.78272],
     heading: 0,
     size: [34, 4],
     fixed: true,
@@ -569,14 +569,14 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "lovett-hall",
     name: "Lovett Hall, Rice University",
-    at: [29.7186, -95.3986],
-    heading: 45,
+    at: [29.71906, -95.39785],
+    heading: -60,
     size: [100, 15],
   },
   {
     id: "texas-medical-center",
     name: "St. Luke's Medical Tower",
-    at: [29.707, -95.3995],
+    at: [29.708, -95.4003],
     heading: 0,
     size: [90, 45],
   },
@@ -635,8 +635,8 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "stearns-wharf",
     name: "Stearns Wharf",
-    at: [34.40863, -119.68361],
-    heading: -50,
+    at: [34.40991, -119.68614],
+    heading: -51,
     size: [686, 17],
     fixed: true,
   },
@@ -674,7 +674,7 @@ export const LANDMARKS: Landmark[] = [
   {
     id: "newport-fishing-pier",
     name: "Newport Fishing Pier",
-    at: [25.933, -80.119],
+    at: [25.93014, -80.11914],
     heading: 0,
     size: [287, 12],
     fixed: true,

@@ -72,6 +72,9 @@ export class DioramaScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera();
+  /** The opening shot's own camera: a drone just behind and above the ball. */
+  private chaseCam = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
+  private renderPass!: RenderPass;
   private controls: OrbitControls;
   private root = new THREE.Group();
   private sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
@@ -91,7 +94,7 @@ export class DioramaScene {
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
   private film?: { progress: number };
   /** The opening shot, while it plays: when it began and where the camera faces. */
-  private intro?: { t0: number; az?: number; pull?: number };
+  private intro?: { t0: number; az?: number; pull?: number; fly?: number };
   /** Side of the current square in meters. */
   private frameSize = 0;
   /** Called before each reel frame, to place the camera. */
@@ -198,7 +201,8 @@ export class DioramaScene {
         samples: lowMemory ? 2 : 4,
       }),
     );
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     // A soft bloom after dark, so lit windows, the route and headlights glow.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0, 0.5, 0.82);
     this.bloom.enabled = false;
@@ -220,6 +224,8 @@ export class DioramaScene {
     this.composer.setPixelRatio(pixelRatio());
     this.composer.setSize(width, height);
     const aspect = width / height;
+    this.chaseCam.aspect = aspect;
+    this.chaseCam.updateProjectionMatrix();
     const halfH = Math.max(50, 74 / aspect);
     Object.assign(this.camera, {
       left: -halfH * aspect,
@@ -1187,7 +1193,13 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.routeShrink.value = this.routeRadius * (1 - f);
       this.routeEdge.value = this.routeRadius * 0.45 * f;
       // In the reel the ball stays easy to follow.
-      this.runner.scale.setScalar(this.film ? Math.max(f, 0.55) : f);
+      this.runner.scale.setScalar(
+        this.intro && (this.intro.pull ?? 0) < 0.5
+          ? 0.3 // seen up close from the drone
+          : this.film
+            ? Math.max(f, 0.55)
+            : f,
+      );
       if (this.film) this.runner.visible = this.film.progress < 1;
       // Close up, the wall of light and the flags would curtain the streets.
       // They come back as the opening shot pulls out.
@@ -1203,7 +1215,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     )
       return;
     this.dirty = false;
-    this.water?.reflect(this.renderer, this.scene, this.camera);
+    // The mirror camera is orthographic: during the drone shot the water
+    // keeps its last reflection.
+    if (this.renderPass.camera === this.camera)
+      this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
     this.onFrame?.();
   };
@@ -1231,6 +1246,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
   private endIntro() {
     if (!this.intro) return;
     this.intro = undefined;
+    this.renderPass.camera = this.camera;
     this.stopFilm();
     // The route is already drawn: hold it, then carry on the usual loop.
     this.start = performance.now() - DRAW_MS;
@@ -1277,11 +1293,60 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     );
     const chase = intro.az ?? home;
     const turn = Math.atan2(Math.sin(home - chase), Math.cos(home - chase));
+    // The usual orthographic camera eases to the overview underneath ...
     this.filmShot(
       progress,
       pull,
       THREE.MathUtils.radToDeg(chase + turn * pull),
     );
+    // ... while what we see is the drone: right behind and above the ball,
+    // looking a little ahead along the route, so it feels like flying
+    // through the city. As it pulls back it climbs out to the overview
+    // corner and narrows its lens until it matches the flat view, then
+    // hands over.
+    const ball = curve
+      .getPointAt(Math.min(1, Math.max(0, this.film?.progress ?? p)))
+      .applyMatrix4(m);
+    const u = this.root.scale.x; // world units per meter
+    // Fly over the rooftops: higher where the city is tall.
+    if (intro.fly === undefined) {
+      const hs = (this.toy?.features?.buildings ?? [])
+        .map((b) => b.wallTop)
+        .sort((x, y) => x - y);
+      const tall = hs.length ? hs[Math.floor(hs.length * 0.9)] : 0;
+      intro.fly = Math.min(220, Math.max(55, tall * 1.15 + 20));
+    }
+    const fly = intro.fly;
+    const az = chase + turn * pull;
+    const behind = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
+    const near = ball
+      .clone()
+      .addScaledVector(behind, fly * 1.6 * u)
+      .add(new THREE.Vector3(0, fly * u, 0));
+    const ahead = ball.clone().addScaledVector(behind, -60 * u);
+    // The overview, seen through a long lens from far away.
+    const fovFar = 8;
+    const ortho = this.camera;
+    const halfH = (ortho.top - ortho.bottom) / 2 / c.zoom0;
+    const dist = halfH / Math.tan(THREE.MathUtils.degToRad(fovFar / 2));
+    const dir = c.position0.clone().sub(c.target0).normalize();
+    const far = c.target0.clone().addScaledVector(dir, dist);
+    // Ease the climb in log space of the distance so it feels even.
+    const d0 = near.distanceTo(ahead),
+      d1 = dist;
+    const look = ahead.clone().lerp(c.target0, pull);
+    const from = near.clone().lerp(far, pull);
+    const want = Math.exp(THREE.MathUtils.lerp(Math.log(d0), Math.log(d1), pull));
+    from.sub(look).setLength(want).add(look);
+    const cam = this.chaseCam;
+    cam.position.copy(from);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(look);
+    cam.fov = THREE.MathUtils.lerp(55, fovFar, Math.pow(pull, 0.6));
+    cam.near = Math.max(0.05, want * 0.02);
+    cam.far = want + 400;
+    cam.updateProjectionMatrix();
+    this.renderPass.camera = cam;
   }
 
   /** Hands the camera and the route to the reel. */

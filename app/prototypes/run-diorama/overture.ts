@@ -493,8 +493,10 @@ export async function loadOverture(f: Frame): Promise<MapFeatures> {
           if (!t) return null;
           if (feat.type === 1 && t.natural !== "tree") return null;
           if (feat.type === 2 && !t.waterway && !t.man_made) return null;
-          if (feat.type === 3 && (t.waterway || t.natural === "tree"))
-            return null;
+          if (feat.type === 3 && t.natural === "tree") return null;
+          // A river or canal drawn as an area (its banks) is open water;
+          // dropping it left wide rivers like the Willamette as a thin line.
+          if (feat.type === 3 && t.waterway) return { natural: "water" };
           return t;
         },
         c.signal,
