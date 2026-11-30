@@ -9,34 +9,38 @@ const SIDE = "#e9e4da";
 const RAIL = "#f5f2ec";
 const CABLE = "#f1ede4";
 
-/** A bridge tower, placed along its whole bridge's axis. */
-type Tower = {
-  /** Distance along the axis. */
-  t: number;
-  base: number;
-  top: number;
-  color: string;
-  /** Leg positions across the axis. */
-  lo: number;
-  hi: number;
-};
 type Span = { road: Road; ids: number[] };
-/**
- * A whole bridge: every piece of deck that runs beside another (carriageways,
- * walkways, tracks), with one straight axis through them all.
- */
-type Whole = {
-  spans: Span[];
-  /** Axis origin, direction and the direction across it. */
+/** A bridge tower, shaped from the part of Google's scan above the deck. */
+type Tower = {
+  comp: number;
+  x: number;
+  z: number;
+  /** The bridge's direction at the tower. */
+  d: Point;
+  deck: number;
+  top: number;
+  base: number;
+  color: string;
+  /** Columns on a grid square to the bridge: offsets along and across, top. */
+  cols: { a: number; b: number; h: number }[];
+};
+/** A suspension span: main cables between two towers of one bridge. */
+type Hang = {
+  comp: number;
   o: Point;
   d: Point;
   n: Point;
-  /** Extent along the axis, inside the cutout. */
-  from: number;
-  to: number;
-  towers: Tower[];
-  /** Where the main cables or stays reach along the axis. */
-  cable?: [number, number];
+  /** Cable positions across the axis. */
+  lo: number;
+  hi: number;
+  /** Tower positions along the axis (A at 0) and cable tops. */
+  len: number;
+  topA: number;
+  topB: number;
+  /** How far the side spans reach along the axis. */
+  a0: number;
+  a1: number;
+  color: string;
 };
 
 /** Resamples a line so no step is longer than `step` meters. */
@@ -76,8 +80,8 @@ export class Bridges {
   private nodes: { p: Point; h: number; fixed: boolean; comp: number }[] = [];
   private edges: [number, number, number][] = [];
   private comps: { length: number }[] = [];
-  private wholes: Whole[] = [];
-  private wholeOf = new Map<Span, Whole>();
+  private towers: Tower[] = [];
+  private hangs: Hang[] = [];
 
   constructor(
     roads: Road[],
@@ -121,7 +125,6 @@ export class Bridges {
         this.nodes[id].fixed = true;
     this.components();
     this.profile();
-    this.wholes = this.join();
     this.build();
   }
 
@@ -168,122 +171,6 @@ export class Bridges {
       }
       this.comps.push({ length });
     }
-  }
-
-  /**
-   * Joins pieces that run side by side into whole bridges, and gives each an
-   * axis (the main direction of all its deck points).
-   */
-  private join(): Whole[] {
-    const root = this.comps.map((_, i) => i);
-    const find = (i: number): number =>
-      root[i] === i ? i : (root[i] = find(root[i]));
-    const CELL = 30;
-    const grid = new Map<string, { p: Point; h: number; c: number }[]>();
-    for (const { road, ids } of this.spans)
-      road.line.forEach((p, i) => {
-        const key = `${Math.floor(p[0] / CELL)},${Math.floor(p[1] / CELL)}`;
-        const list = grid.get(key) ?? [];
-        list.push({ p, h: this.nodes[ids[i]].h, c: this.nodes[ids[i]].comp });
-        grid.set(key, list);
-      });
-    for (const [key, list] of grid) {
-      const [cx, cz] = key.split(",").map(Number);
-      for (let a = cx - 1; a <= cx + 1; a++)
-        for (let b = cz - 1; b <= cz + 1; b++)
-          for (const q of grid.get(`${a},${b}`) ?? [])
-            for (const r of list)
-              if (
-                find(q.c) !== find(r.c) &&
-                Math.abs(q.h - r.h) < 12 &&
-                Math.hypot(q.p[0] - r.p[0], q.p[1] - r.p[1]) < 30
-              )
-                root[find(q.c)] = find(r.c);
-    }
-    const by = new Map<number, Span[]>();
-    for (const sp of this.spans) {
-      const r = find(this.nodes[sp.ids[0]].comp);
-      by.set(r, [...(by.get(r) ?? []), sp]);
-    }
-    return [...by.values()].map((spans) => {
-      const pts = spans.flatMap((sp) => sp.road.line);
-      let mx = 0,
-        mz = 0;
-      for (const [x, z] of pts) {
-        mx += x / pts.length;
-        mz += z / pts.length;
-      }
-      let sxx = 0,
-        szz = 0,
-        sxz = 0;
-      for (const [x, z] of pts) {
-        sxx += (x - mx) ** 2;
-        szz += (z - mz) ** 2;
-        sxz += (x - mx) * (z - mz);
-      }
-      const a = 0.5 * Math.atan2(2 * sxz, sxx - szz);
-      const d: Point = [Math.cos(a), Math.sin(a)];
-      const w: Whole = {
-        spans,
-        o: [mx, mz],
-        d,
-        n: [-d[1], d[0]],
-        from: Infinity,
-        to: -Infinity,
-        towers: [],
-      };
-      for (const p of pts)
-        if (this.inside(p)) {
-          const t = this.along(w, p);
-          w.from = Math.min(w.from, t);
-          w.to = Math.max(w.to, t);
-        }
-      for (const sp of spans) this.wholeOf.set(sp, w);
-      return w;
-    });
-  }
-
-  private along(w: Whole, p: Point) {
-    return (p[0] - w.o[0]) * w.d[0] + (p[1] - w.o[1]) * w.d[1];
-  }
-
-  private aside(w: Whole, p: Point) {
-    return (p[0] - w.o[0]) * w.n[0] + (p[1] - w.o[1]) * w.n[1];
-  }
-
-  private at(w: Whole, t: number, s: number): Point {
-    return [w.o[0] + w.d[0] * t + w.n[0] * s, w.o[1] + w.d[1] * t + w.n[1] * s];
-  }
-
-  /** Height of the top deck at a distance along a whole bridge. */
-  private deckAt(w: Whole, t: number) {
-    let best = -Infinity,
-      near = Infinity,
-      nearH = 0;
-    for (const { road } of w.spans)
-      road.line.forEach((p, i) => {
-        const dt = Math.abs(this.along(w, p) - t);
-        const h = road.heights![i];
-        if (dt < STEP) best = Math.max(best, h);
-        if (dt < near) [near, nearH] = [dt, h];
-      });
-    return best > -Infinity ? best : nearH;
-  }
-
-  /** How far the decks reach either side of the axis near a point along it. */
-  private widthAt(w: Whole, t: number): [number, number] {
-    let lo = Infinity,
-      hi = -Infinity;
-    for (const { road } of w.spans) {
-      const half = deckHalf(road);
-      for (const p of road.line)
-        if (Math.abs(this.along(w, p) - t) < 20) {
-          const s = this.aside(w, p);
-          lo = Math.min(lo, s - half);
-          hi = Math.max(hi, s + half);
-        }
-    }
-    return lo < hi ? [lo, hi] : [-8, 8];
   }
 
   /**
@@ -360,14 +247,11 @@ export class Bridges {
 
   /** Reads deck heights and towers from the scan, then rebuilds. */
   measure(cap: Capture) {
-    const found: { w: Whole; t: number; top: number; color: string }[] = [];
     const sums = this.nodes.map(() => [0, 0]);
     for (const span of this.spans) {
       const { road, ids } = span;
       const n = road.line.length;
-      const raw: number[] = [],
-        peak: number[] = [],
-        colors: [number, number, number][] = [];
+      const raw: number[] = [];
       for (let i = 0; i < n; i++) {
         const [x, z] = road.line[i];
         const j = Math.min(n - 1, i + 1),
@@ -378,8 +262,6 @@ export class Bridges {
         dx /= l;
         dz /= l;
         const hs: number[] = [];
-        let best = -Infinity,
-          col: [number, number, number] = [0.6, 0.6, 0.6];
         for (const o of [-0.3, 0, 0.3]) {
           const s = topAt(
             cap,
@@ -388,12 +270,9 @@ export class Bridges {
           );
           if (!s) continue;
           hs.push(s.h);
-          if (s.h > best) [best, col] = [s.h, s.c];
         }
         hs.sort((a, b) => a - b);
         raw.push(hs.length ? hs[Math.floor(hs.length / 2)] : NaN);
-        peak.push(best);
-        colors.push(col);
       }
       // The deck is the low, steady surface: a rolling low percentile drops
       // towers and cables that stand above it.
@@ -412,43 +291,6 @@ export class Bridges {
         sums[ids[i]][0] += d;
         sums[ids[i]][1]++;
       });
-      // Towers: short runs of points standing far above the deck, only on
-      // long bridges (a building beside a ramp is not a tower).
-      const whole = this.wholeOf.get(span)!;
-      if (whole.to - whole.from < 250) continue;
-      let run: number[] = [];
-      const flush = () => {
-        if (run.length && run.length <= 10) {
-          let top = -Infinity,
-            at = run[0];
-          for (const i of run) if (peak[i] > top) [top, at] = [peak[i], i];
-          const c = new THREE.Color().setRGB(
-            ...colors[at],
-            THREE.SRGBColorSpace,
-          );
-          const hsl = { h: 0, s: 0, l: 0 };
-          c.getHSL(hsl, THREE.SRGBColorSpace);
-          c.setHSL(
-            hsl.h,
-            Math.min(0.5, hsl.s * 1.6 + 0.08),
-            Math.min(0.82, Math.max(0.5, hsl.l + 0.15)),
-            THREE.SRGBColorSpace,
-          );
-          found.push({
-            w: whole,
-            t: this.along(whole, road.line[at]),
-            top,
-            color: "#" + c.getHexString(),
-          });
-        }
-        run = [];
-      };
-      for (let i = 0; i < n; i++) {
-        if (peak[i] - this.nodes[ids[i]].h > 18 && this.inside(road.line[i]))
-          run.push(i);
-        else flush();
-      }
-      flush();
     }
     this.nodes.forEach((nd, i) => {
       const [s, c] = sums[i];
@@ -456,65 +298,320 @@ export class Bridges {
     });
     this.smooth(3);
     this.apply();
-    for (const w of this.wholes)
-      this.place(
-        w,
-        found.filter((f) => f.w === w),
-      );
+    this.findTowers(cap);
     this.build();
   }
 
   /**
-   * Towers for a whole bridge: tall spots the scan saw on any of its decks,
-   * grouped along the axis (parallel decks see the same tower). The two
-   * best-supported groups that stand well apart make a suspension bridge;
-   * a single one makes a cable-stayed bridge.
+   * Towers straight from Google's scan. Around every deck of a long bridge,
+   * the scan's top surface is read on a 3 m grid out to 24 m either side;
+   * anything standing 12 m or more above the deck is kept, and touching
+   * cells are grouped. A group becomes a tower when it is tower-sized (at
+   * most 45 m along the bridge and 80 m across), touches the roadway itself,
+   * and stands where the deck is well above the ground or water (so a
+   * building beside a ramp is never mistaken for one). Its shape is the
+   * scan's own, re-gridded square to the bridge. Two tall towers of the same
+   * bridge, 150 m or more apart with deck between them, carry main cables.
    */
-  private place(w: Whole, found: { t: number; top: number; color: string }[]) {
-    w.towers = [];
-    w.cable = undefined;
-    const groups: { t: number; top: number; color: string; n: number }[] = [];
-    for (const f of [...found].sort((a, b) => a.t - b.t)) {
-      const g = groups[groups.length - 1];
-      if (g && f.t - g.t < 35) {
-        g.t = (g.t * g.n + f.t) / (g.n + 1);
-        g.n++;
-        if (f.top > g.top) [g.top, g.color] = [f.top, f.color];
-      } else groups.push({ ...f, n: 1 });
+  private findTowers(cap: Capture) {
+    this.towers = [];
+    this.hangs = [];
+    const C = 3;
+    type Cell = {
+      x: number;
+      z: number;
+      h: number;
+      c: [number, number, number];
+      deck: number;
+      on: boolean;
+      comp: number;
+      d: Point;
+    };
+    const cells = new Map<string, Cell>();
+    for (const { road, ids } of this.spans) {
+      const comp = this.nodes[ids[0]].comp;
+      if (this.comps[comp].length < 250) continue;
+      const L = road.line,
+        H = road.heights!;
+      const half = deckHalf(road);
+      for (let i = 0; i < L.length - 1; i++) {
+        const [ax, az] = L[i],
+          [bx, bz] = L[i + 1];
+        const l = Math.hypot(bx - ax, bz - az) || 1;
+        const d: Point = [(bx - ax) / l, (bz - az) / l];
+        for (let t = 0; t < l; t += C) {
+          const u = t / l;
+          const x0 = ax + (bx - ax) * u,
+            z0 = az + (bz - az) * u;
+          const deck = H[i] + (H[i + 1] - H[i]) * u;
+          for (let s = -(half + 24); s <= half + 24; s += C) {
+            const x = x0 - d[1] * s,
+              z = z0 + d[0] * s;
+            if (!this.inside([x, z])) continue;
+            const smp = topAt(cap, x, z);
+            if (!smp || smp.h < deck + 12) continue;
+            const key = `${Math.round(x / C)},${Math.round(z / C)}`;
+            const old = cells.get(key);
+            const on = Math.abs(s) <= half + 2;
+            if (old) {
+              old.on ||= on;
+              if (smp.h > old.h) [old.h, old.c] = [smp.h, smp.c];
+              continue;
+            }
+            cells.set(key, { x, z, h: smp.h, c: smp.c, deck, on, comp, d });
+          }
+        }
+      }
     }
-    if (!groups.length) return;
-    groups.sort((a, b) => b.n - a.n || b.top - a.top);
-    const keep = [groups[0]];
-    const other = groups.find((g) => Math.abs(g.t - groups[0].t) > 80);
-    if (other) keep.push(other);
-    keep.sort((a, b) => a.t - b.t);
-    // All towers share one width, so the cables run straight.
-    let lo = Infinity,
-      hi = -Infinity;
-    for (const g of keep) {
-      const [l, h] = this.widthAt(w, g.t);
-      lo = Math.min(lo, l - 3);
-      hi = Math.max(hi, h + 3);
+    // Touching cells make one group.
+    const seen = new Set<string>();
+    const groups: Cell[][] = [];
+    for (const start of cells.keys()) {
+      if (seen.has(start)) continue;
+      seen.add(start);
+      const group: Cell[] = [];
+      const stack = [start];
+      while (stack.length) {
+        const key = stack.pop()!;
+        group.push(cells.get(key)!);
+        const [i, j] = key.split(",").map(Number);
+        for (let a = -1; a <= 1; a++)
+          for (let b = -1; b <= 1; b++) {
+            const k = `${i + a},${j + b}`;
+            if (cells.has(k) && !seen.has(k)) {
+              seen.add(k);
+              stack.push(k);
+            }
+          }
+      }
+      groups.push(group);
     }
-    w.towers = keep.map((g) => {
-      const ground = Math.min(
-        this.ground(this.at(w, g.t, lo)),
-        this.ground(this.at(w, g.t, hi)),
-        this.deckAt(w, g.t),
-      );
-      return { t: g.t, top: g.top, color: g.color, lo, hi, base: ground - 1 };
+    // A tower's legs either side of the roadway are one tower.
+    const mid = (g: Cell[]) => {
+      let x = 0,
+        z = 0;
+      for (const c of g) {
+        x += c.x / g.length;
+        z += c.z / g.length;
+      }
+      return [x, z];
+    };
+    for (let i = 0; i < groups.length; i++)
+      for (let j = groups.length - 1; j > i; j--) {
+        const [a, b] = [mid(groups[i]), mid(groups[j])];
+        if (
+          groups[i][0].comp === groups[j][0].comp &&
+          Math.hypot(a[0] - b[0], a[1] - b[1]) < 50
+        ) {
+          groups[i].push(...groups[j]);
+          groups.splice(j, 1);
+          j = groups.length;
+        }
+      }
+    for (const g of groups) {
+      const tower = this.tower(g);
+      if (tower) this.towers.push(tower);
+    }
+    this.pairTowers();
+    console.info(
+      `Run Diorama: ${this.towers.length} bridge towers and ${this.hangs.length} suspension spans from Google's scan.`,
+    );
+  }
+
+  private tower(
+    group: {
+      x: number;
+      z: number;
+      h: number;
+      c: [number, number, number];
+      deck: number;
+      on: boolean;
+      comp: number;
+      d: Point;
+    }[],
+  ): Tower | null {
+    const on = group.filter((g) => g.on).length;
+    if (group.length < 5 || on < 3 || on < group.length * 0.1) return null;
+    let x = 0,
+      z = 0,
+      deck = 0,
+      dx = 0,
+      dz = 0;
+    const ref = group[0].d;
+    for (const g of group) {
+      x += g.x / group.length;
+      z += g.z / group.length;
+      deck += g.deck / group.length;
+      const sign = g.d[0] * ref[0] + g.d[1] * ref[1] < 0 ? -1 : 1;
+      dx += g.d[0] * sign;
+      dz += g.d[1] * sign;
+    }
+    const dl = Math.hypot(dx, dz) || 1;
+    const d: Point = [dx / dl, dz / dl];
+    const ground = this.ground([x, z]);
+    if (deck - ground < 6) return null;
+    let aMin = Infinity,
+      aMax = -Infinity,
+      bMin = Infinity,
+      bMax = -Infinity;
+    for (const g of group) {
+      const a = (g.x - x) * d[0] + (g.z - z) * d[1],
+        b = -(g.x - x) * d[1] + (g.z - z) * d[0];
+      aMin = Math.min(aMin, a);
+      aMax = Math.max(aMax, a);
+      bMin = Math.min(bMin, b);
+      bMax = Math.max(bMax, b);
+    }
+    if (aMax - aMin > 45 || bMax - bMin > 80) return null;
+    const hs = group.map((g) => g.h).sort((a, b) => a - b);
+    const top = hs[Math.floor(hs.length * 0.9)];
+    if (top - deck < 15 || top - deck > 160) return null;
+    // Columns square to the bridge, each as tall as the scan there (the top
+    // levelled off, so the tower reads as one clean block).
+    const cols = new Map<string, { a: number; b: number; h: number }>();
+    const r = [0, 0, 0];
+    let rn = 0;
+    for (const g of group) {
+      const a = Math.round(((g.x - x) * d[0] + (g.z - z) * d[1]) / 3) * 3,
+        b = Math.round((-(g.x - x) * d[1] + (g.z - z) * d[0]) / 3) * 3;
+      const h = g.h > deck + 0.75 * (top - deck) ? top : Math.min(top, g.h);
+      const key = `${a},${b}`;
+      const old = cols.get(key);
+      if (!old || h > old.h) cols.set(key, { a, b, h });
+      if (g.h > deck + 0.5 * (top - deck)) {
+        r[0] += g.c[0];
+        r[1] += g.c[1];
+        r[2] += g.c[2];
+        rn++;
+      }
+    }
+    const c = new THREE.Color().setRGB(
+      r[0] / (rn || 1),
+      r[1] / (rn || 1),
+      r[2] / (rn || 1),
+      THREE.SRGBColorSpace,
+    );
+    const hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl, THREE.SRGBColorSpace);
+    c.setHSL(
+      hsl.h,
+      Math.min(0.45, hsl.s * 1.3),
+      Math.min(0.78, Math.max(0.42, hsl.l + 0.08)),
+      THREE.SRGBColorSpace,
+    );
+    return {
+      comp: group[0].comp,
+      x,
+      z,
+      d,
+      deck,
+      top,
+      base: Math.min(ground, deck) - 1,
+      color: "#" + c.getHexString(),
+      cols: [...cols.values()],
+    };
+  }
+
+  /** Main cables between pairs of tall towers on the same bridge. */
+  private pairTowers() {
+    const used = new Set<Tower>();
+    const tall = this.towers
+      .filter((t) => t.top - t.deck >= 25)
+      .sort((a, b) => b.top - a.top);
+    for (const A of tall) {
+      if (used.has(A)) continue;
+      for (const B of tall) {
+        if (B === A || used.has(B) || B.comp !== A.comp) continue;
+        const len = Math.hypot(B.x - A.x, B.z - A.z);
+        if (len < 150 || len > 1300) continue;
+        const d: Point = [(B.x - A.x) / len, (B.z - A.z) / len];
+        // Both towers face along the line between them, with deck between.
+        if (Math.abs(d[0] * A.d[0] + d[1] * A.d[1]) < 0.9) continue;
+        const mid: Point = [(A.x + B.x) / 2, (A.z + B.z) / 2];
+        if (!this.nearDeck(A.comp, mid, 20)) continue;
+        const n: Point = [-d[1], d[0]];
+        let lo = Infinity,
+          hi = -Infinity;
+        for (const T of [A, B])
+          for (const col of T.cols) {
+            const wx = T.x + T.d[0] * col.a - T.d[1] * col.b,
+              wz = T.z + T.d[1] * col.a + T.d[0] * col.b;
+            const s = (wx - A.x) * n[0] + (wz - A.z) * n[1];
+            lo = Math.min(lo, s);
+            hi = Math.max(hi, s);
+          }
+        const hang: Hang = {
+          comp: A.comp,
+          o: [A.x, A.z],
+          d,
+          n,
+          lo: lo + 1.5,
+          hi: hi - 1.5,
+          len,
+          topA: A.top - 1,
+          topB: B.top - 1,
+          a0: 0,
+          a1: len,
+          color: A.color,
+        };
+        // Side spans reach half a main span out, or to the end of the deck.
+        let tMin = Infinity,
+          tMax = -Infinity;
+        this.eachDeck(hang, (t) => {
+          tMin = Math.min(tMin, t);
+          tMax = Math.max(tMax, t);
+        });
+        if (!(tMin < 0 && tMax > len)) continue;
+        hang.a0 = Math.max(tMin, -len / 2);
+        hang.a1 = Math.min(tMax, len * 1.5);
+        this.hangs.push(hang);
+        used.add(A).add(B);
+        break;
+      }
+    }
+  }
+
+  private nearDeck(comp: number, [x, z]: Point, r: number) {
+    for (const { road, ids } of this.spans)
+      if (this.nodes[ids[0]].comp === comp)
+        for (const p of road.line)
+          if (Math.hypot(p[0] - x, p[1] - z) < r) return true;
+    return false;
+  }
+
+  /** Deck points of a hung bridge that lie under its cables. */
+  private eachDeck(h: Hang, f: (t: number, height: number) => void) {
+    for (const { road, ids } of this.spans) {
+      if (this.nodes[ids[0]].comp !== h.comp) continue;
+      road.line.forEach((p, i) => {
+        if (!this.inside(p)) return;
+        const t = (p[0] - h.o[0]) * h.d[0] + (p[1] - h.o[1]) * h.d[1],
+          s = (p[0] - h.o[0]) * h.n[0] + (p[1] - h.o[1]) * h.n[1];
+        if (s > h.lo - 6 && s < h.hi + 6) f(t, road.heights![i]);
+      });
+    }
+  }
+
+  /** Top deck height under a hung bridge's cables, at a distance along it. */
+  private hangDeck(h: Hang, t: number) {
+    let best = -Infinity,
+      near = Infinity,
+      nearH = 0;
+    this.eachDeck(h, (tp, height) => {
+      const dt = Math.abs(tp - t);
+      if (dt < STEP) best = Math.max(best, height);
+      if (dt < near) [near, nearH] = [dt, height];
     });
-    const [A, B] = [w.towers[0], w.towers[w.towers.length - 1]];
-    if (w.towers.length === 2) {
-      const main = B.t - A.t;
-      w.cable = [
-        Math.max(w.from, A.t - main / 2),
-        Math.min(w.to, B.t + main / 2),
-      ];
-    } else {
-      const reach = Math.min(140, 2.2 * (A.top - this.deckAt(w, A.t)));
-      w.cable = [Math.max(w.from, A.t - reach), Math.min(w.to, A.t + reach)];
-    }
+    return best > -Infinity ? best : nearH;
+  }
+
+  private hung(comp: number, [x, z]: Point) {
+    return this.hangs.some((h) => {
+      if (h.comp !== comp) return false;
+      const t = (x - h.o[0]) * h.d[0] + (z - h.o[1]) * h.d[1],
+        s = (x - h.o[0]) * h.n[0] + (z - h.o[1]) * h.n[1];
+      return t > h.a0 + 4 && t < h.a1 - 4 && s > h.lo - 6 && s < h.hi + 6;
+    });
   }
 
   private build() {
@@ -578,7 +675,7 @@ export class Bridges {
     };
     for (const [si, span] of this.spans.entries()) {
       const { road } = span;
-      const whole = this.wholeOf.get(span)!;
+      const comp = this.nodes[span.ids[0]].comp;
       const L = road.line,
         H = road.heights!;
       const half = deckHalf(road);
@@ -646,9 +743,7 @@ export class Bridges {
         // Piers hold up the deck, except where cables carry it.
         sincePier += STEP;
         const g = this.ground(L[i]);
-        const t = this.along(whole, L[i]);
-        const hung =
-          !!whole.cable && t > whole.cable[0] + 4 && t < whole.cable[1] - 4;
+        const hung = this.hung(comp, L[i]);
         if (!hung && sincePier >= 48 && h0 - g > 5) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
@@ -661,119 +756,85 @@ export class Bridges {
       }
     }
 
-    // Towers and cables belong to the whole bridge, not to each piece of
-    // deck: one row of towers square across every carriageway, and one
-    // straight pair of main cables along the bridge's axis.
-    for (const w of this.wholes) {
-      if (!w.towers.length || !w.cable) continue;
-      const yaw = Math.atan2(-w.d[1], w.d[0]);
-      const lo = Math.min(...w.towers.map((t) => t.lo)),
-        hi = Math.max(...w.towers.map((t) => t.hi));
-      const color = w.towers[0].color;
-      for (const t of w.towers) {
-        const height = t.top - t.base;
-        const deck = this.deckAt(w, t.t) - t.base;
-        const mid = (lo + hi) / 2,
-          half = (hi - lo) / 2;
-        const leg = (s: number) =>
-          new THREE.BoxGeometry(5, height, 4.5).translate(0, height / 2, s);
-        const beam = (y: number, h: number) =>
-          new THREE.BoxGeometry(4, h, half * 2 + 4.5).translate(0, y, 0);
-        const g = mergeGeometries([
-          leg(-half),
-          leg(half),
-          beam(height - 2.5, 5),
-          beam(deck + (height - deck) * 0.5, 3.5),
-          beam(deck - 2.5, 2.5),
-        ])!;
-        g.rotateY(yaw);
-        const [x, z] = this.at(w, t.t, mid);
-        g.translate(x, t.base, z);
-        towerParts.push(paint(g, color));
-      }
-      const [a0, a1] = w.cable;
-      const T = w.towers;
+    // Towers, in the scan's shape and colour.
+    for (const T of this.towers) {
+      const yaw = Math.atan2(-T.d[1], T.d[0]);
+      const parts = T.cols.map((col) => {
+        const h = Math.max(1, col.h - T.base);
+        return new THREE.BoxGeometry(3.05, h, 3.05).translate(
+          col.a,
+          h / 2,
+          col.b,
+        );
+      });
+      const g = mergeGeometries(parts)!;
+      parts.forEach((p) => p.dispose());
+      g.rotateY(yaw);
+      g.translate(T.x, T.base, T.z);
+      towerParts.push(paint(g, T.color));
+    }
+    // Suspension: two main cables draped over the towers, hangers to the deck.
+    for (const H of this.hangs) {
       const sag = (u: number) => 4 * u * (1 - u);
-      const cableY = (t: number): number => {
-        if (T.length === 1) return -Infinity;
-        const [A, B] = T;
-        const deck = this.deckAt(w, t);
+      const at = (t: number, s: number): Point => [
+        H.o[0] + H.d[0] * t + H.n[0] * s,
+        H.o[1] + H.d[1] * t + H.n[1] * s,
+      ];
+      const cableY = (t: number) => {
+        const deck = this.hangDeck(H, t);
         let y: number;
-        if (t < A.t) {
-          const d0 = this.deckAt(w, a0) + 1;
-          const u = (t - a0) / Math.max(1, A.t - a0);
-          y = d0 + (A.top - 1 - d0) * u - 0.06 * (A.top - d0) * sag(u);
-        } else if (t > B.t) {
-          const d1 = this.deckAt(w, a1) + 1;
-          const u = (a1 - t) / Math.max(1, a1 - B.t);
-          y = d1 + (B.top - 1 - d1) * u - 0.06 * (B.top - d1) * sag(u);
+        if (t < 0) {
+          const d0 = this.hangDeck(H, H.a0) + 1;
+          const u = (t - H.a0) / Math.max(1, -H.a0);
+          y = d0 + (H.topA - d0) * u - 0.06 * (H.topA - d0) * sag(u);
+        } else if (t > H.len) {
+          const d1 = this.hangDeck(H, H.a1) + 1;
+          const u = (H.a1 - t) / Math.max(1, H.a1 - H.len);
+          y = d1 + (H.topB - d1) * u - 0.06 * (H.topB - d1) * sag(u);
         } else {
-          const u = (t - A.t) / Math.max(1, B.t - A.t);
-          const low = this.deckAt(w, (A.t + B.t) / 2) + 3;
-          const straight = A.top - 1 + (B.top - A.top) * u;
-          y = straight - ((A.top + B.top) / 2 - 1 - low) * sag(u);
+          const u = t / H.len;
+          const low = this.hangDeck(H, H.len / 2) + 3;
+          y =
+            H.topA +
+            (H.topB - H.topA) * u -
+            ((H.topA + H.topB) / 2 - low) * sag(u);
         }
         return Math.max(y, deck + 1.5);
       };
-      for (const s of [lo, hi]) {
-        if (T.length === 2) {
-          // Suspension: two main cables draped over the towers, with
-          // hangers straight down to the deck.
-          const pts: THREE.Vector3[] = [];
-          for (let t = a0; t <= a1 + 0.01; t += 4) {
-            const [x, z] = this.at(w, t, s);
-            pts.push(new THREE.Vector3(x, cableY(t), z));
-          }
-          if (pts.length >= 2)
-            cables.push(
-              paint(
-                new THREE.TubeGeometry(
-                  new THREE.CatmullRomCurve3(pts),
-                  pts.length * 2,
-                  1,
-                  6,
-                ),
-                color,
+      for (const s of [H.lo, H.hi]) {
+        const pts: THREE.Vector3[] = [];
+        for (let t = H.a0; t <= H.a1 + 0.01; t += 4) {
+          const [x, z] = at(t, s);
+          pts.push(new THREE.Vector3(x, cableY(t), z));
+        }
+        if (pts.length >= 2)
+          cables.push(
+            paint(
+              new THREE.TubeGeometry(
+                new THREE.CatmullRomCurve3(pts),
+                pts.length * 2,
+                0.9,
+                6,
               ),
-            );
-          for (let t = a0 + 8; t < a1 - 4; t += 8) {
-            if (T.some((tw) => Math.abs(tw.t - t) < 5)) continue;
-            const y = cableY(t),
-              deck = this.deckAt(w, t);
-            if (y - deck < 2) continue;
-            const [x, z] = this.at(w, t, s);
-            cables.push(
-              paint(
-                rod(
-                  new THREE.Vector3(x, deck, z),
-                  new THREE.Vector3(x, y, z),
-                  0.25,
-                ),
-                CABLE,
+              H.color,
+            ),
+          );
+        for (let t = H.a0 + 8; t < H.a1 - 4; t += 8) {
+          if (Math.abs(t) < 6 || Math.abs(t - H.len) < 6) continue;
+          const y = cableY(t),
+            deck = this.hangDeck(H, t);
+          if (y - deck < 2) continue;
+          const [x, z] = at(t, s);
+          cables.push(
+            paint(
+              rod(
+                new THREE.Vector3(x, deck, z),
+                new THREE.Vector3(x, y, z),
+                0.22,
               ),
-            );
-          }
-        } else {
-          // One tower: cable-stayed, a fan of straight stays to the deck.
-          const tw = T[0];
-          const [x0, z0] = this.at(w, tw.t, s);
-          for (const dir of [-1, 1])
-            for (let j = 1; ; j++) {
-              const t = tw.t + dir * j * 11;
-              if (dir < 0 ? t < a0 : t > a1) break;
-              const [x, z] = this.at(w, t, s);
-              const top = tw.top - 3 - Math.min(j, 10) * 0.9;
-              cables.push(
-                paint(
-                  rod(
-                    new THREE.Vector3(x, this.deckAt(w, t) + 0.5, z),
-                    new THREE.Vector3(x0, top, z0),
-                    0.3,
-                  ),
-                  CABLE,
-                ),
-              );
-            }
+              CABLE,
+            ),
+          );
         }
       }
     }

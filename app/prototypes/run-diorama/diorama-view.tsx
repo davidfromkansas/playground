@@ -180,7 +180,7 @@ export function DioramaView({
       <figure
         data-thumbnail
         aria-busy={!revealed}
-        className="relative m-0 aspect-square overflow-hidden rounded-xl border border-border bg-muted sm:aspect-[5/4]"
+        className="relative m-0 ml-[calc(50%-50vw)] aspect-square w-screen max-w-none overflow-hidden border-y border-border bg-muted sm:aspect-auto sm:h-[min(82vh,64vw)]"
       >
         {!webgl && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted-foreground">

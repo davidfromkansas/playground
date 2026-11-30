@@ -84,23 +84,23 @@ export default function RunDiorama() {
         A square slice of the real world around a run, with the route drawn
         through it.
       </p>
+      <DioramaView
+        run={run}
+        settings={settings}
+        tilesKey={tilesKey}
+        onTilesFailed={() => {
+          setTilesFailed(true);
+          setTilesKey(null);
+        }}
+      />
+      {tilesFailed && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Google 3D couldn&apos;t load, so this shows map models. Check that the
+          key has the Map Tiles API turned on.
+        </p>
+      )}
       <div className="workbench">
         <div className="min-w-0">
-          <DioramaView
-            run={run}
-            settings={settings}
-            tilesKey={tilesKey}
-            onTilesFailed={() => {
-              setTilesFailed(true);
-              setTilesKey(null);
-            }}
-          />
-          {tilesFailed && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Google 3D couldn&apos;t load, so this shows map models. Check that
-              the key has the Map Tiles API turned on.
-            </p>
-          )}
           <RunCarousel
             runs={runs}
             run={run}
