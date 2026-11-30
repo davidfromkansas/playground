@@ -56,6 +56,7 @@ export class GoogleCity {
   private probeCam?: THREE.OrthographicCamera;
   private captures = 0;
   private captureTimer?: ReturnType<typeof setTimeout>;
+  private pump?: ReturnType<typeof setInterval>;
 
   constructor(
     private camera: THREE.Camera,
@@ -172,6 +173,25 @@ export class GoogleCity {
       opts.onChange();
       if (probe) this.scheduleCapture();
     });
+    if (probe) {
+      // The library advances its queues once per animation frame, so a
+      // busy or background page crawls down Google's tile tree one level
+      // every few hundred milliseconds. The scan isn't drawn, so drive it
+      // on its own clock until its captures are done.
+      const queues = () => [
+        tiles.parseQueue,
+        tiles.processNodeQueue,
+        ...tiles.downloadQueue.originQueues.values(),
+      ];
+      this.pump = setInterval(() => {
+        if (this.captures >= MAX_CAPTURES) {
+          clearInterval(this.pump);
+          return;
+        }
+        this.update();
+        for (const q of queues()) q.tryRunJobs();
+      }, 30);
+    }
     // The tiles' frame has x west and z north; ours has x east and z south.
     this.group.rotation.y = Math.PI;
     this.group.add(tiles.group);
@@ -238,6 +258,7 @@ export class GoogleCity {
   dispose() {
     clearTimeout(this.failTimer);
     clearTimeout(this.captureTimer);
+    clearInterval(this.pump);
     this.tiles.dispose();
     this.draco.dispose();
     this.painter.dispose();

@@ -8,8 +8,25 @@ import { ReelPlayer } from "./reel-player";
 import { sceneFor } from "./scene-data";
 import type { DioramaScene } from "./diorama-scene";
 import { StravaBar } from "./strava-bar";
-import { loadConfig, type StravaState } from "./load-runs";
+import {
+  loadConfig,
+  saveConfig,
+  savedConfig,
+  type StravaState,
+} from "./load-runs";
 import type { Run, Settings } from "./types";
+
+/**
+ * The new list, reusing the objects of runs that haven't changed, so a
+ * refreshed list doesn't restart the diorama that's already loading.
+ */
+function keepSame(prev: Run[], next: Run[]) {
+  const old = new Map(prev.map((r) => [r.id, r]));
+  return next.map((r) => {
+    const o = old.get(r.id);
+    return o && o.polyline === r.polyline && o.name === r.name ? o : r;
+  });
+}
 
 export default function RunDiorama() {
   const [settings, setSettings] = useState(defaults);
@@ -57,7 +74,7 @@ export default function RunDiorama() {
       if (document.hidden || Date.now() - last < 120_000) return;
       last = Date.now();
       loadConfig().then((c) => {
-        if (c.runs.length) setRuns(c.runs);
+        if (c.runs.length) setRuns((prev) => keepSame(prev, c.runs));
         setStrava(c.strava);
         setGuest(c.guest);
       });
@@ -78,11 +95,23 @@ export default function RunDiorama() {
     } catch {
       /* Defaults also work with restricted storage. */
     }
-    loadConfig().then((c) => {
-      if (c.runs.length) setRuns(c.runs);
+    // Start from the list saved last visit, so the diorama begins loading
+    // at once; the fresh list from Strava replaces it when it arrives.
+    let fresh = false;
+    savedConfig().then((c) => {
+      if (!c || fresh) return;
+      setRuns(c.runs);
       setTilesKey(c.tilesKey);
       setStrava(c.strava);
       setGuest(c.guest);
+    });
+    loadConfig().then((c) => {
+      fresh = true;
+      if (c.runs.length) setRuns((prev) => keepSame(prev, c.runs));
+      setTilesKey(c.tilesKey);
+      setStrava(c.strava);
+      setGuest(c.guest);
+      if (c.strava !== "error") saveConfig(c);
     });
   }, []);
   function change(next: Settings) {

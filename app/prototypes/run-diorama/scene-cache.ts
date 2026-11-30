@@ -94,3 +94,34 @@ export function rememberScan(key: string, capture: Capture, credits: string) {
 export function recallScan(key: string) {
   return scans.get(key);
 }
+
+/**
+ * The last run list and map key this browser received, so the page can
+ * start building straight away while Strava is asked for the latest list.
+ * Stays in this browser only, like the map data.
+ */
+const CONFIG_KEY = "config";
+
+export async function readSaved<T>(): Promise<T | null> {
+  const d = await db();
+  if (!d) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = d.transaction(STORE).objectStore(STORE).get(CONFIG_KEY);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function writeSaved<T>(value: T) {
+  const d = await db();
+  if (!d) return;
+  try {
+    d.transaction(STORE, "readwrite").objectStore(STORE).put(value, CONFIG_KEY);
+  } catch {
+    // The page still works; it just waits for the list next time.
+  }
+}
