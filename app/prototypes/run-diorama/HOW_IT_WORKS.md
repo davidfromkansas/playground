@@ -120,11 +120,19 @@ None at runtime.
 
 ## Key Dependencies
 
-three (WebGL, OrbitControls, DRACOLoader), mp4-muxer (reel video), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
+three (WebGL, OrbitControls, DRACOLoader), mp4-muxer (reel video), world-atlas + topojson-client (globe land), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
 
 ## Component Tree
 
-RunDiorama → DioramaView (canvas + status overlays), ReelPlayer (the city reel), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
+RunDiorama → RunGlobe (claymation Earth with a pin per city; Gallery ring of run cards), DioramaView (canvas + status overlays), ReelPlayer (the city reel), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
+
+## Clay globe
+
+`run-globe.tsx` and `clay-globe.ts`: a claymation Earth above the diorama with a pin in every city David has run in (cities from `cityGroups` in `reel.ts`, the reel's grouping and cached Nominatim names, filled in progressively). The look follows how claymation is built and lit: Natural Earth land (world-atlas `land-110m`, drawn to an equirectangular mask, unwrapped across the date line and closed over the pole for Antarctica) is blurred so continents swell up like pressed-on clay; big fbm lumps squeeze the ball out of round; a bump map of fingerprint whorls and soft dents; colours in hand-mixed patches (greens, dry subtropics, ice caps, lighter shallows); a matte physical material with a wide, dim sheen and a little emissive "glow through the clay"; warm key, cool fill and rim light; clay cloud puffs. It turns in held steps 12 times a second (stop motion, "on twos") with a slight fingerprint boil; reduced motion stops both. Pins are hand-rolled clay balls on short stems, a little wonky. Hover shows the city and run count; a city with one run opens its diorama, several open the Gallery: a CSS 3D ring of up to 36 clay cards (route as a clay snake, name, date, distance; drag, scroll, arrow keys, Enter, Escape; Newer/Older for more). The globe stops drawing when scrolled off screen. Screen readers get a list of the places as buttons.
+
+## Loading speed
+
+Target: a diorama in under 5 seconds. The square fits the run's longest side plus 8% each way (the old 30% built about 2.5 times the area). The page starts from the run list saved in IndexedDB on the last visit (`savedConfig`) rather than waiting about 5 s for Strava; the fresh list replaces it, reusing unchanged run objects so the diorama doesn't restart. Google's scan starts with the bare-ground build and the same `GoogleCity` is kept for the full build of that square, so it loads alongside the map data. The tile library advances its queues once per animation frame, which crawled on busy or throttled pages, so the probe drives `update()` and the queues on a 30 ms timer until its capture is done; queues are widened (64 downloads per origin, 12 parses) and the tile cache raised to 0.9 GB so a dense square isn't refused. A capture is taken only once loading has fully settled (checked again just before capturing), and the city is shown once a capture measures most buildings. Mapped bridge towers (slow Overpass) get 1.5 s; if later, the model shows without them and is rebuilt when they arrive (`SceneJob.later`). After a reveal, the next, previous and second-next runs' map data load in the background. A saved scene is built once (not as base and full). Timings are logged to the console ("ground ready", "map data ready", "shown after").
 
 ## City reel
 
@@ -150,7 +158,7 @@ The half-built model never shows. `diorama-loader.tsx` covers the canvas with th
 
 ## Caching
 
-A diorama's map data (elevation, map features, land cover and bridge parts) is saved in the browser's IndexedDB once it has fully loaded, keyed by run, surroundings and route, for 30 days. The next visit reads it back and skips every network load except Google's tiles. `VERSION` in `scene-cache.ts` is bumped whenever the stored shape or the way map data is read changes, so stale entries are ignored. Google's scan measurements are not stored (Google's terms don't allow it); they are kept in memory for the visit only (the last four squares), so switching back to a run skips the sculpting step and the tile load.
+A diorama's map data (elevation, map features, land cover and bridge parts) is saved in the browser's IndexedDB once it has fully loaded, keyed by run, surroundings and route, for 30 days. The next visit reads it back and skips every network load except Google's tiles. `VERSION` in `scene-cache.ts` is bumped whenever the stored shape or the way map data is read changes, so stale entries are ignored. Google's scan measurements are not stored (Google's terms don't allow it); they are kept in memory for the visit only (the last four squares), so switching back to a run skips the sculpting step and the tile load. The last run list and map key are kept in the same database (`config`) so the page can start before Strava answers.
 
 ## Error Handling
 
