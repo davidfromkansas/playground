@@ -81,6 +81,8 @@ export class DioramaScene {
   private glow = { value: 0 };
   private bloom: UnrealBloomPass;
   private routeRadius = 0;
+  /** Start and finish flags. */
+  private pins: THREE.Object3D[] = [];
   private wall?: LightWall;
   private google?: GoogleCity;
   private rooftopGroup?: THREE.Group;
@@ -1099,9 +1101,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       palette.route,
       radius,
     );
-    this.root.add(tube, this.wall.mesh, this.runner, pin(first, palette.start));
+    this.pins = [pin(first, palette.start)];
     if (first.distanceTo(last) > size * 0.03)
-      this.root.add(pin(last, palette.finish));
+      this.pins.push(pin(last, palette.finish));
+    this.root.add(tube, this.wall.mesh, this.runner, ...this.pins);
   }
 
   private loop = (now: number) => {
@@ -1151,8 +1154,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       // In the reel the ball stays easy to follow.
       this.runner.scale.setScalar(this.film ? Math.max(f, 0.55) : f);
       if (this.film) this.runner.visible = this.film.progress < 1;
-      // Close up, the wall of light would curtain the streets.
+      // Close up, the wall of light and the flags would curtain the streets.
       if (this.wall) this.wall.mesh.visible = !this.film;
+      for (const p of this.pins) p.visible = !this.film;
     }
     if (
       !animating &&
