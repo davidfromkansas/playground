@@ -291,3 +291,23 @@ def frustum(w0, d0, w1, d1, h, at=(0, 0, 0), material=None, name="frustum"):
         j = (i + 1) % 4
         bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
     return _obj(name, bm, material)
+
+
+def loft(lo, hi, z0, z1, material=None, name="loft"):
+    """A solid between two outlines with the same number of corners (counter-clockwise),
+    `lo` at height z0 and `hi` at z1: tapers, twists and chamfers."""
+    bm = bmesh.new()
+    a = [bm.verts.new((x, y, z0)) for x, y in lo]
+    b = [bm.verts.new((x, y, z1)) for x, y in hi]
+    bm.faces.new(a[::-1])
+    bm.faces.new(b)
+    n = len(a)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+    return _obj(name, bm, material)
+
+
+def ngon(r, n, rot=0.0, cx=0.0, cy=0.0):
+    """Corners of a regular n-sided outline of radius r (counter-clockwise)."""
+    return [(cx + r * math.cos(rot + i * 2 * math.pi / n), cy + r * math.sin(rot + i * 2 * math.pi / n)) for i in range(n)]

@@ -22,6 +22,8 @@ export type Landmark = {
   towers?: [LatLng, LatLng];
   /** Bridges: the name OpenStreetMap gives the bridge outline. */
   osmName?: string;
+  /** Parks, piers and plazas: keep the stored spot (don't snap to a nearby building). */
+  fixed?: boolean;
 };
 
 export const LANDMARKS: Landmark[] = [
@@ -69,6 +71,179 @@ export const LANDMARKS: Landmark[] = [
     at: [40.70447, -73.99227],
     heading: 0,
     size: [23, 23],
+  },
+  // Lower Manhattan. The street grid is turned 29° from north, so models
+  // facing up an avenue use heading 61 and crosstown ones -29.
+  {
+    id: "one-world-trade-center",
+    name: "One World Trade Center",
+    at: [40.71299, -74.0132],
+    heading: 61,
+    size: [61, 61],
+  },
+  {
+    id: "oculus",
+    name: "The Oculus",
+    at: [40.71148, -74.01107],
+    heading: -29,
+    size: [107, 35],
+  },
+  {
+    id: "911-memorial",
+    name: "9/11 Memorial pools",
+    at: [40.7115, -74.01335],
+    heading: 61,
+    size: [230, 120],
+    fixed: true,
+  },
+  {
+    id: "castle-clinton",
+    name: "Castle Clinton",
+    at: [40.70347, -74.01685],
+    heading: 50,
+    size: [56, 56],
+  },
+  {
+    id: "pier-17",
+    name: "Pier 17",
+    at: [40.7056, -74.00186],
+    heading: -30,
+    size: [170, 92],
+  },
+  {
+    id: "pier-25-26",
+    name: "Piers 25 and 26",
+    at: [40.72105, -74.0153],
+    heading: 160,
+    size: [300, 157],
+    fixed: true,
+  },
+  // Village and Chelsea.
+  {
+    id: "washington-square-arch",
+    name: "Washington Square Arch",
+    at: [40.73116, -73.99708],
+    heading: 61,
+    size: [5, 17],
+    fixed: true,
+  },
+  {
+    id: "little-island",
+    name: "Little Island",
+    at: [40.74202, -74.01046],
+    heading: 151,
+    size: [110, 95],
+    fixed: true,
+  },
+  {
+    id: "whitney",
+    name: "Whitney Museum",
+    at: [40.73958, -74.0089],
+    heading: -29,
+    size: [90, 55],
+  },
+  {
+    id: "high-line",
+    name: "The High Line",
+    at: [40.74078, -74.00728],
+    heading: 61,
+    size: [250, 12],
+    fixed: true,
+  },
+  {
+    id: "flatiron",
+    name: "Flatiron Building",
+    at: [40.74106, -73.98965],
+    heading: 61,
+    size: [58, 27],
+  },
+  {
+    id: "chelsea-piers",
+    name: "Chelsea Piers",
+    at: [40.7468, -74.0097],
+    heading: 151,
+    size: [277, 230],
+    fixed: true,
+  },
+  {
+    id: "empire-state",
+    name: "Empire State Building",
+    at: [40.74844, -73.98566],
+    heading: -29,
+    size: [129, 57],
+  },
+  // Hudson Yards and Midtown.
+  {
+    id: "vessel",
+    name: "Vessel",
+    at: [40.75375, -74.00215],
+    heading: 0,
+    size: [46, 46],
+  },
+  {
+    id: "edge-hudson-yards",
+    name: "Edge, 30 Hudson Yards",
+    at: [40.75357, -74.00098],
+    heading: -29,
+    size: [60, 46],
+  },
+  {
+    id: "grand-central",
+    name: "Grand Central Terminal",
+    at: [40.75261, -73.97723],
+    heading: -29,
+    size: [92, 140],
+  },
+  {
+    id: "chrysler",
+    name: "Chrysler Building",
+    at: [40.75162, -73.97546],
+    heading: -29,
+    size: [62, 60],
+  },
+  // Williamsburg.
+  {
+    id: "williamsburg-bridge",
+    name: "Williamsburg Bridge",
+    at: [40.7134, -73.9727],
+    heading: -23,
+    size: [876, 36],
+    towers: [
+      [40.71427, -73.97536],
+      [40.71253, -73.97004],
+    ],
+    osmName: "Williamsburg Bridge",
+  },
+  {
+    id: "domino-refinery",
+    name: "Domino Sugar Refinery",
+    at: [40.7147, -73.96765],
+    heading: -110,
+    size: [72, 38],
+  },
+  // Hoboken and Jersey City.
+  {
+    id: "pier-a-park",
+    name: "Pier A Park",
+    at: [40.73775, -74.0258],
+    heading: 0,
+    size: [180, 76],
+    fixed: true,
+  },
+  {
+    id: "hoboken-terminal",
+    name: "Hoboken Terminal",
+    at: [40.73535, -74.02745],
+    heading: 80,
+    size: [160, 60],
+  },
+  {
+    id: "colgate-clock",
+    name: "Colgate Clock",
+    at: [40.7157, -74.0333],
+    heading: 90,
+    size: [16, 6],
+    fixed: true,
   },
 ];
 
@@ -171,7 +346,7 @@ export function place(l: Landmark, f: Frame, features: MapFeatures): Placement {
     z = (a[1] + b[1]) / 2;
     // z points south, so north is -z.
     turn = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
-  } else {
+  } else if (!l.fixed) {
     // The mapped building nearest the stored middle, if it's about the
     // right size, gives the exact spot and the angle of the walls.
     const want = l.size[0] * l.size[1];

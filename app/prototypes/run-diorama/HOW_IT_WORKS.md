@@ -143,9 +143,9 @@ So the run never gets lost in the city (David, Nov 30). The city fade around the
 
 ## Landmarks
 
-Hand-built models of landmarks David runs past (he approved the list, Nov 30). Each is made in Blender's Python module from published dimensions (`landmarks-src/`, see its README), saved as a meshopt-compressed .glb in `public/run-diorama/landmarks/`, and listed with its coordinates, heading and footprint in `landmarks.ts`.
+Hand-built models of landmarks David runs past (he approved the list, Nov 30). Each is made in Blender's Python module from published dimensions (`landmarks-src/`, see its README), saved as a meshopt-compressed .glb in `public/run-diorama/landmarks/`, and listed with its coordinates, heading and footprint in `landmarks.ts`. So far: Brooklyn Heights and DUMBO (5) and the rest of New York, Williamsburg and the Hudson County shore (22).
 
-When a diorama's square reaches a landmark, `landmarks.ts` lines it up with the map (a bridge on its mapped towers, a building on the mapped outline nearest the stored spot, turned to its walls), takes the city's own version off the map data (buildings in the footprint; a bridge's mapped deck, towers and anchorages), and the scene loads the model (once per visit), stands it on the lowest ground under it and clips it at the square's edges. Models show even when the map data fails to load.
+When a diorama's square reaches a landmark, `landmarks.ts` lines it up with the map (a bridge on its mapped towers, a building on the mapped outline nearest the stored spot, turned to its walls; parks, piers and plazas marked `fixed` keep their stored spot), takes the city's own version off the map data (buildings in the footprint; a bridge's mapped deck, towers and anchorages), and the scene loads the model (once per visit), stands it on the lowest ground under it and clips it at the square's edges. Models show even when the map data fails to load.
 
 ## Opening shot
 
