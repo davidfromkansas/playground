@@ -6,7 +6,10 @@ import type { BridgeParts, Point, Road } from "./types";
 const STEP = 6;
 const DECK = { road: "#5d636c", path: "#d9b98c", rail: "#7d746c" };
 const SIDE = "#e9e4da";
-const RAIL = "#f5f2ec";
+const RAIL = "#cfc9be";
+const UNDER = "#bdb7ad";
+const WALK = "#e4e0d6";
+const LINE = "#ffffff";
 const CABLE = "#f1ede4";
 
 type Span = {
@@ -857,7 +860,13 @@ export class Bridges {
         grid.set(key, list);
       }),
     );
-    const covered = (x: number, z: number, h: number, self: number) => {
+    const near = (
+      x: number,
+      z: number,
+      h: number,
+      self: number,
+      reach: number,
+    ) => {
       const cx = Math.floor(x / CELL),
         cz = Math.floor(z / CELL);
       for (let a = cx - 1; a <= cx + 1; a++)
@@ -866,11 +875,17 @@ export class Bridges {
             if (
               q.s !== self &&
               Math.abs(q.h - h) < 3 &&
-              Math.hypot(q.x - x, q.z - z) < q.half + 2
+              Math.hypot(q.x - x, q.z - z) < q.half + reach
             )
               return true;
       return false;
     };
+    const covered = (x: number, z: number, h: number, self: number) =>
+      near(x, z, h, self, 2);
+    // A railing standing on another deck (a ramp merging, two roads
+    // crossing at the same level) would wall it off: leave it out.
+    const onDeck = (x: number, z: number, h: number, self: number) =>
+      near(x, z, h, self, -0.5);
     const spanned = new Set(
       this.towers.filter((t) => t.top - t.deck >= 25).map((t) => t.comp),
     );
@@ -899,14 +914,46 @@ export class Bridges {
           s: number,
           h: number,
         ): THREE.Vector3Tuple => [L[i2][0] + n[0] * s, h, L[i2][1] + n[1] * s];
-        // Deck top, underside edges, and railings.
+        // Deck top: a street with sidewalks and a dashed centre line, like
+        // the streets painted on the ground; then edges and railings.
+        const street = road.kind === "road";
+        const lane = street ? road.width / 2 : half;
         quad(
-          P(i, n0, -half, h0),
-          P(i + 1, n1, -half, h1),
-          P(i + 1, n1, half, h1),
-          P(i, n0, half, h0),
+          P(i, n0, -lane, h0),
+          P(i + 1, n1, -lane, h1),
+          P(i + 1, n1, lane, h1),
+          P(i, n0, lane, h0),
           deckColor,
         );
+        if (street) {
+          for (const [a, b] of [
+            [-half, -lane],
+            [lane, half],
+          ])
+            quad(
+              P(i, n0, a, h0 + 0.15),
+              P(i + 1, n1, a, h1 + 0.15),
+              P(i + 1, n1, b, h1 + 0.15),
+              P(i, n0, b, h0 + 0.15),
+              WALK,
+            );
+          if (road.width >= 7 && i % 2 === 0) {
+            const m: Point = [
+              (L[i][0] + L[i + 1][0]) / 2,
+              (L[i][1] + L[i + 1][1]) / 2,
+            ];
+            const hm = (h0 + h1) / 2 + 0.1;
+            const D = (p: Point, n: Point, s: number, h: number) =>
+              [p[0] + n[0] * s, h, p[1] + n[1] * s] as THREE.Vector3Tuple;
+            quad(
+              D(L[i], n0, -0.15, h0 + 0.1),
+              D(m, n1, -0.15, hm),
+              D(m, n1, 0.15, hm),
+              D(L[i], n0, 0.15, h0 + 0.1),
+              LINE,
+            );
+          }
+        }
         for (const s of [-half, half]) {
           const out = s + Math.sign(s) * 2.5;
           if (
@@ -919,6 +966,11 @@ export class Bridges {
             )
           )
             continue;
+          if (
+            onDeck(L[i][0] + n0[0] * s, L[i][1] + n0[1] * s, h0, si) ||
+            onDeck(L[i + 1][0] + n1[0] * s, L[i + 1][1] + n1[1] * s, h1, si)
+          )
+            continue;
           quad(
             P(i, n0, s, h0 - 1.6),
             P(i + 1, n1, s, h1 - 1.6),
@@ -929,8 +981,8 @@ export class Bridges {
           quad(
             P(i, n0, s, h0),
             P(i + 1, n1, s, h1),
-            P(i + 1, n1, s, h1 + 1.1),
-            P(i, n0, s, h0 + 1.1),
+            P(i + 1, n1, s, h1 + 0.9),
+            P(i, n0, s, h0 + 0.9),
             RAIL,
           );
         }
@@ -939,7 +991,7 @@ export class Bridges {
           P(i + 1, n1, -half, h1 - 1.6),
           P(i + 1, n1, half, h1 - 1.6),
           P(i, n0, half, h0 - 1.6),
-          SIDE,
+          UNDER,
         );
         // Piers hold up the deck, except where cables carry it.
         sincePier += STEP;

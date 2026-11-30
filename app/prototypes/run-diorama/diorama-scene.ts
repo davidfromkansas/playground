@@ -284,7 +284,10 @@ export class DioramaScene {
     this.root.position.y = -((t.max - t.min) * relief * WORLD) / f.size / 2;
 
     // Top surface: a height field draped with the painted map.
-    const { canvas, mask } = paintMap(f, features);
+    // A sharper map where the GPU allows, so street markings stay crisp
+    // when zoomed in.
+    const sharp = this.renderer.capabilities.maxTextureSize >= 8192;
+    const { canvas, mask } = paintMap(f, features, sharp ? 4096 : 2048);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();

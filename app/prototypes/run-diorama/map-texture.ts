@@ -103,6 +103,7 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
   for (const r of roads.filter((r) => r.width >= 7))
     stroke(r, palette.roadLine, -r.width + 0.5);
   ctx.setLineDash([]);
+  paintCrosswalks(ctx, roads, k, px);
   for (const r of onGround.filter((r) => r.kind === "rail")) {
     stroke(r, palette.rail, 0);
     ctx.setLineDash([2 * k, 2 * k]);
@@ -117,6 +118,56 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     m.fill();
   }
   return { canvas, mask: m };
+}
+
+/**
+ * Zebra crossings where streets meet: on each street arm of a junction, a
+ * band of stripes just outside the crossing street's curb.
+ */
+function paintCrosswalks(
+  ctx: CanvasRenderingContext2D,
+  roads: Road[],
+  k: number,
+  px: (p: Point) => Point,
+) {
+  // OSM splits streets at junctions, so a junction is a point that several
+  // street ends or bends share.
+  type Arm = { r: Road; at: Point; dir: Point };
+  const junctions = new Map<string, Arm[]>();
+  const key = ([x, z]: Point) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
+  const arm = (r: Road, i: number, j: number) => {
+    const [a, b] = [r.line[i], r.line[j]];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1) return;
+    const list = junctions.get(key(a)) ?? [];
+    list.push({ r, at: a, dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
+    junctions.set(key(a), list);
+  };
+  for (const r of roads) {
+    const n = r.line.length;
+    for (let i = 0; i < n; i++) {
+      if (i > 0) arm(r, i, i - 1);
+      if (i < n - 1) arm(r, i, i + 1);
+    }
+  }
+  ctx.save();
+  ctx.fillStyle = palette.roadLine;
+  for (const arms of junctions.values()) {
+    if (arms.length < 3) continue;
+    const widest = Math.max(...arms.map((a) => a.r.width));
+    for (const { r, at, dir } of arms) {
+      if (r.width < 5) continue;
+      // The arm must be long enough to hold the band.
+      const start = widest / 2 + 2.5;
+      const [x, y] = px([at[0] + dir[0] * start, at[1] + dir[1] * start]);
+      ctx.setTransform(1, 0, 0, 1, x, y);
+      ctx.rotate(Math.atan2(dir[1], dir[0]));
+      const half = r.width / 2 - 0.6;
+      for (let s = -half; s + 0.6 <= half; s += 1.3)
+        ctx.fillRect(0, s * k, 3 * k, 0.6 * k);
+    }
+  }
+  ctx.restore();
 }
 
 /** Ground colour for each WorldCover class; water is left to the map. */
