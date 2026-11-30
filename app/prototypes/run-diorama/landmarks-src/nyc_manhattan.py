@@ -910,11 +910,13 @@ def williamsburg_bridge():
     """Williamsburg Bridge (Leffert Buck, 1903): a 488 m main span between two
     101 m all-steel lattice towers, four main cables, a 36 m wide double-level
     deck on 12 m deep stiffening trusses 41 m above the water, the side spans
-    on truss piers; painted red-orange with black tower tops."""
-    paint = mat("wb-paint", "#b5523a", 0.75, 0.2)
-    paint_dark = mat("wb-paint-dark", "#7c3a2b", 0.8, 0.2)
-    black = mat("wb-black", "#2f2f2f", 0.7, 0.3)
-    cable = mat("wb-cable", "#4a4440", 0.6, 0.4)
+    on truss piers. Photos (2020s): painted light grey all over; each tower leg
+    is an open lattice of four columns X-braced on every face; the deep
+    stiffening trusses rise well above the roadway along the whole length."""
+    paint = mat("wb-paint", "#9ba5ab", 0.7, 0.3)
+    paint_dark = mat("wb-paint-dark", "#737d84", 0.7, 0.3)
+    black = mat("wb-black", "#62696e", 0.7, 0.3)
+    cable = mat("wb-cable", "#7d8489", 0.6, 0.4)
     road = mat("wb-road", "#55565a", 0.9)
     stone = mat("wb-stone", "#a79f92", 0.9)
     tx = 244.0  # half the main span
@@ -927,12 +929,25 @@ def williamsburg_bridge():
         x = sx * tx
         box(30, 52, 8, at=(x, 0, 0), material=stone, name="caisson")
         for sy in (-1, 1):
-            for dy in (-3.5, 3.5):
-                y = sy * 13.5 + dy
-                frustum(6, 3.6, 3.2, 2.2, top - 8, at=(x, y, 8), material=paint, name="leg")
-            for z in range(14, int(top) - 6, 12):
-                tube([(x, sy * 13.5 - 3.5, z), (x, sy * 13.5 + 3.5, z + 12)], 0.35, paint_dark, seg=3)
-                tube([(x, sy * 13.5 + 3.5, z), (x, sy * 13.5 - 3.5, z + 12)], 0.35, paint_dark, seg=3)
+            yc = sy * 13.5
+
+            def hx(z):  # half-width of the leg along the bridge, tapering upward
+                return 7.0 - 4.0 * (z - 8) / (top - 8)
+
+            for dx in (-1, 1):
+                for dy in (-3.5, 3.5):
+                    tube([(x + dx * hx(8), yc + dy, 8), (x + dx * hx(top), yc + dy, top)], 0.9, paint, seg=4, name="column")
+            z = 8.0
+            while z < top - 4:
+                z2 = min(z + 9.0, top)
+                for dy in (-3.5, 3.5):  # X bracing in the faces along the bridge
+                    tube([(x - hx(z), yc + dy, z), (x + hx(z2), yc + dy, z2)], 0.3, paint_dark, seg=3)
+                    tube([(x + hx(z), yc + dy, z), (x - hx(z2), yc + dy, z2)], 0.3, paint_dark, seg=3)
+                for dx in (-1, 1):  # and across
+                    tube([(x + dx * hx(z), yc - 3.5, z), (x + dx * hx(z2), yc + 3.5, z2)], 0.25, paint_dark, seg=3)
+                    tube([(x + dx * hx(z), yc + 3.5, z), (x + dx * hx(z2), yc - 3.5, z2)], 0.25, paint_dark, seg=3)
+                box(2 * hx(z2) + 1, 8, 0.6, at=(x, yc, z2), material=paint, name="strut")
+                z = z2
         for z in (deck_z + 16, top - 18, top - 4):
             box(4, 34, 3.2, at=(x, 0, z), material=paint, name="portal")
             tube([(x, -10, z - 14), (x, 10, z)], 0.4, paint_dark, seg=3)
@@ -943,7 +958,8 @@ def williamsburg_bridge():
     box(L, W, 1.2, at=(0, 0, deck_z), material=road, name="deck")
     box(L, W - 10, 0.8, at=(0, 0, deck_z - 5.5), material=road, name="lower-deck")
     for y in (-W / 2, -6, 6, W / 2):
-        _lattice(-L / 2, L / 2, y, deck_z - 10.8, 12, 12, paint, r=0.2)
+        _lattice(-L / 2, L / 2, y, deck_z - 4.5, 12, 7, paint, r=0.32)
+        _lattice(-L / 2, L / 2, y, deck_z - 4.5, 12, 14, paint_dark, r=0.22)
     # Subway tracks down the middle of the lower level.
     for y in (-2, 2):
         box(L, 0.2, 0.2, at=(0, y, deck_z - 4.6), material=black, name="rail")
@@ -971,7 +987,7 @@ def domino():
     finishing houses with their chimney, now offices under a barrel-vaulted
     glass roof, the restored yellow DOMINO SUGARS sign back on top, and the
     park's blue gantry crane and syrup tanks along the river."""
-    brick = mat("do-brick", "#8c4a34", 0.95)
+    brick = mat("do-brick", "#975036", 0.95)
     brick_dark = mat("do-brick-dark", "#6e3828", 0.95)
     glass = _glass("domino", "#6d8796", alpha=1.0)
     frame = mat("do-frame", "#2f3336", 0.5, 0.5)
@@ -991,20 +1007,19 @@ def domino():
                 xx = x - w / 2 + (i + 0.5) * w / n
                 for s in (-1, 1):
                     b = box(1.5, 0.3, 2.8, at=(xx, s * 19.05, 1.2 + f * 4.4), material=win, name="win")
-    # Glass barrel vault over the centre house.
-    for i in range(14):
-        a = math.pi * i / 13
-        tube([(-10, 17 * math.cos(a), 44 + 10 * math.sin(a)), (14, 17 * math.cos(a), 44 + 10 * math.sin(a))], 0.3, frame, seg=4)
-    loft([(-10, -19), (14, -19), (14, 19), (-10, 19)], [(-10, -8), (14, -8), (14, 8), (-10, 8)], 44, 53.5, material=glass, name="vault")
-    # Chimney.
-    cyl(2.6, 64, at=(36, 14, 0), material=brick_dark, seg=12, r2=2.0)
-    # The DOMINO SUGARS sign on its frame, facing the river (-y).
-    # On the lower west house's roof, clear of the taller centre house.
-    for i in range(5):
-        box(0.3, 0.3, 11, at=(-32 + i * 5, -14, 36), material=frame, name="sign-frame")
-    box(22, 0.3, 0.3, at=(-22, -14, 46.8), material=frame, name="sign-frame")
-    text("DOMINO", 4.2, at=(-22, -14.5, 41.6), material=sign, depth=0.5, face="y-")
-    text("SUGARS", 2.4, at=(-22, -14.5, 37.6), material=sign, depth=0.4, face="y-")
+    # Photos (2023): a tall glass barrel vault runs front-to-back over the centre
+    # house, its arched end facing the river carries the gold DOMINO SUGAR sign,
+    # and the brick chimney stands against the river front, rising past it.
+    vault_glass = mat("do-vault", "#9cc0cc", 0.08, 0.5)
+    outline = [(13 * math.cos(a), 15 * math.sin(a)) for a in [k / 16 * math.pi for k in range(17)]]
+    v = prism(outline, 38, material=vault_glass, name="vault")
+    v.rotation_euler = (math.pi / 2, 0, 0)
+    v.location = (2, 19, 44)
+    for y in range(-18, 20, 4):
+        tube([(2 + 13.15 * math.cos(a), y, 44 + 15.15 * math.sin(a)) for a in [k / 16 * math.pi for k in range(17)]], 0.25, frame, seg=4)
+    text("Domino", 5.0, at=(2, -19.5, 49.5), material=sign, depth=0.5, face="y-")
+    text("SUGAR", 3.0, at=(2, -19.5, 45.6), material=sign, depth=0.4, face="y-")
+    cyl(2.8, 66, at=(-11, -21.5, 0), material=brick_dark, seg=12, r2=2.1)
     # Domino Park between the refinery and the river.
     box(110, 30, 0.3, at=(0, -40, 0), material=deck, name="park")
     box(40, 16, 0.35, at=(-20, -38, 0), material=lawn, name="lawn")
