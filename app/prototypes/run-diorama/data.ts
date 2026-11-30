@@ -19,7 +19,9 @@ export const sampleRuns: Run[] = [
 
 export const defaults: Settings = {
   run: sampleRuns[0].id,
-  padding: 30,
+  // The square fits the run's longest side plus a small margin, so the
+  // city isn't built far beyond where the run went.
+  padding: 8,
   relief: 2,
   buildings: true,
   trees: true,
@@ -32,9 +34,9 @@ export const ranges = [
     key: "padding",
     label: "Surroundings",
     unit: "%",
-    min: 10,
+    min: 4,
     max: 80,
-    step: 5,
+    step: 2,
   },
   { key: "relief", label: "Hill height", unit: "×", min: 1, max: 6, step: 0.5 },
 ] as const;

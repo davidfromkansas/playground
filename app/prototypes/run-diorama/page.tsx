@@ -91,7 +91,13 @@ export default function RunDiorama() {
   useEffect(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
-      if (isSettings(stored)) setSettings(stored);
+      // 30% was the old default margin; move it to the new, tighter one.
+      if (isSettings(stored))
+        setSettings(
+          stored.padding === 30
+            ? { ...stored, padding: defaults.padding }
+            : stored,
+        );
     } catch {
       /* Defaults also work with restricted storage. */
     }
