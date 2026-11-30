@@ -411,8 +411,9 @@ export class DioramaScene {
         },
         // Remembered even before the map data arrives; applied to whichever
         // toy city is built for this square.
-        onCapture: (c) => {
-          rememberScan(scanAt, c, credits);
+        onCapture: (c, fine) => {
+          // Only the full-detail scan is kept for coming back to this run.
+          if (fine) rememberScan(scanAt, c, credits);
           this.applyCapture(c);
         },
         onFail: () => {

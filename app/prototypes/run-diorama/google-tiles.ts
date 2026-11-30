@@ -31,12 +31,15 @@ type Options = {
    * Probe mode: the scan is never drawn. It loads for a top-down view of the
    * square and is captured as measurements, which build the toy city.
    */
-  onCapture?: (c: Capture) => void;
+  onCapture?: (c: Capture, fine: boolean) => void;
 };
 
 /** Hidden scans live on this layer, so only the capture cameras see them. */
 const PROBE_LAYER = 1;
 const MAX_CAPTURES = 4;
+/** Probe detail, in pixels of error at 1024 px: the quick pass, then the final one. */
+const COARSE = 7;
+const FINE = 2.5;
 
 /**
  * Google Photorealistic 3D Tiles repainted as clay, positioned in the diorama's local frame
@@ -57,6 +60,7 @@ export class GoogleCity {
   private captures = 0;
   private captureTimer?: ReturnType<typeof setTimeout>;
   private pump?: ReturnType<typeof setInterval>;
+  private fineError = 0;
 
   constructor(
     private camera: THREE.Camera,
@@ -132,7 +136,10 @@ export class GoogleCity {
       cam.updateMatrixWorld();
       this.probeCam = cam;
       this.camera = cam;
-      tiles.errorTarget = 2.5 / s;
+      // A quick coarse pass first, so the city can show within a few
+      // seconds, then the fine pass refines it (see scheduleCapture).
+      tiles.errorTarget = COARSE / s;
+      this.fineError = FINE / s;
       tiles.setCamera(cam);
       tiles.setResolution(cam, 1024, 1024);
     } else {
@@ -224,7 +231,13 @@ export class GoogleCity {
         size,
         planes: this.planes,
       });
-      this.opts.onCapture?.(result);
+      const fine = !this.fineError || this.tiles.errorTarget <= this.fineError;
+      this.opts.onCapture?.(result, fine);
+      // After the quick pass, load the full detail; its capture follows.
+      if (this.fineError && this.tiles.errorTarget > this.fineError) {
+        this.tiles.errorTarget = this.fineError;
+        this.opts.onChange();
+      }
     }, 120);
   }
 
