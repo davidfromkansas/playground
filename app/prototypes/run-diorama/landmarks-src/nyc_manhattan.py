@@ -109,40 +109,54 @@ def one_wtc():
 
 
 def oculus():
-    """The Oculus (Santiago Calatrava, 2016): a 107 m long white steel hall on an
-    elliptical plan, its ribs splaying out like wings to 49 m, a skylight down
-    the spine."""
+    """The Oculus (Santiago Calatrava, 2016). Photos: a white, bird-like hall
+    107 m long; a central spine that arches along its length (low at both
+    beak-like ends, highest mid-way), split by a skylight slot; from the spine
+    two banks of white steel ribs rise outward in a V, like raised wings,
+    longest in the middle where their tips reach about 50 m."""
     white = mat("oc-white", "#f4f3ee", 0.35, 0.1)
+    shade = mat("oc-white-shade", "#dcdcd6", 0.4, 0.1)
     glass = mat("oc-glass", "#9fb4c0", 0.1, 0.2, alpha=0.6)
     stone = mat("oc-plaza", "#d9d5cc", 0.9)
     L, W = 107.0, 35.0
     box(L + 30, W + 40, 0.4, material=stone, name="plaza")
-    n = 57
+
+    def e(x):
+        return math.sqrt(max(0.0, 1 - (2 * x / L) ** 2))
+
+    def spine_z(x):
+        return 3.0 + 19.0 * e(x) ** 0.7
+
+    # Low oval hall wall under everything.
+    loft([(L / 2 * math.cos(t), W / 2 * math.sin(t)) for t in [k / 32 * 2 * math.pi for k in range(32)]],
+         [(L / 2 * 0.96 * math.cos(t), W / 2 * 0.9 * math.sin(t)) for t in [k / 32 * 2 * math.pi for k in range(32)]],
+         0.4, 6.0, material=shade, name="hall")
+    # The arched spine, in two halves either side of the skylight slot.
+    n = 41
+    for side in (-1, 1):
+        for i in range(n - 1):
+            x0 = -L / 2 + i * L / (n - 1)
+            x1 = x0 + L / (n - 1)
+            z0, z1 = spine_z(x0), spine_z(x1)
+            loft([(x0, side * 1.0), (x1, side * 1.0), (x1, side * 3.4), (x0, side * 3.4)][:: side],
+                 [(x0, side * 1.0), (x1, side * 1.0), (x1, side * 3.4), (x0, side * 3.4)][:: side],
+                 0.4, (z0 + z1) / 2, material=white, name="spine")
+    box(L * 0.8, 2.0, 0.3, at=(0, 0, spine_z(0) - 1.0), material=glass, name="skylight")
+    # The ribs: the wings, a V of white ribs rising out of each side of the spine.
+    n = 71
     for i in range(n):
-        x = -L / 2 + i * L / (n - 1)
-        e = math.sqrt(max(0.0, 1 - (2 * x / L) ** 2))  # elliptical plan
-        half_w = W / 2 * max(0.18, e)
-        reach = 6 + 24 * e  # wings spread most at the middle
-        rise = 14 + 35 * e
-        for s in (-1, 1):
-            pts = []
-            for k in range(9):
-                u = k / 8
-                # Rib runs from the foot (at the hall's edge) up and out.
-                pts.append((x + (x * 0.12) * u, s * (half_w * (1 - u) + (half_w + reach) * u * 0.9 + 0.6 * u), 0.4 + rise * (u ** 0.85)))
-            tube(pts, 0.55 if i % 2 else 0.4, white, seg=5, name="rib")
-            # The low hall wall between rib feet.
-        if i < n - 1:
-            pass
-    # Hall roof under the ribs: two curved glass shells meeting at the spine.
-    loft(
-        [(x, W / 2 * max(0.18, math.sqrt(max(0, 1 - (2 * x / L) ** 2)))) for x in [-L / 2 + j * L / 20 for j in range(21)]]
-        + [(x, -W / 2 * max(0.18, math.sqrt(max(0, 1 - (2 * x / L) ** 2)))) for x in [L / 2 - j * L / 20 for j in range(21)]],
-        [(x * 0.94, W / 2 * 0.8 * max(0.18, math.sqrt(max(0, 1 - (2 * x / L) ** 2)))) for x in [-L / 2 + j * L / 20 for j in range(21)]]
-        + [(x * 0.94, -W / 2 * 0.8 * max(0.18, math.sqrt(max(0, 1 - (2 * x / L) ** 2)))) for x in [L / 2 - j * L / 20 for j in range(21)]],
-        0.4, 9, material=white, name="hall",
-    )
-    box(L * 0.82, 2.4, 1.2, at=(0, 0, 9), material=glass, name="skylight")
+        x = -L / 2 + 3 + i * (L - 6) / (n - 1)
+        ee = e(x)
+        z0 = spine_z(x)
+        length = 10 + 40 * ee ** 0.8
+        ang = math.radians(40 + 22 * (1 - ee))   # steeper toward the ends
+        lean = x * 0.45                          # the end ribs splay along the length too
+        for side in (-1, 1):
+            base = (x, side * 2.6, z0 - 1.5)
+            tip = (x + lean * length / 44, side * (2.6 + length * math.cos(ang)), z0 + length * math.sin(ang))
+            mid = tuple(base[k] + (tip[k] - base[k]) * 0.3 for k in range(3))
+            tube([base, mid], 0.75, white, seg=5, name="rib-root")
+            tube([mid, tip], 0.5, white, seg=5, name="rib")
 
 
 def memorial_pools():
@@ -199,7 +213,7 @@ def castle_clinton():
     stone_top = mat("cc-coping", "#a77a62", 0.9)
     dark = mat("cc-port", "#2a2420", 0.9)
     lawn = mat("cc-lawn", "#6f8f4f", 0.95)
-    gravel = mat("cc-yard", "#cbbfa7", 0.95)
+    gravel = mat("cc-yard", "#a3a19b", 0.95)
     R, T, H = 28.0, 2.4, 8.5
     # The ring as a 28-sided outline cut flat on the east (+x) side.
     outer = [p for p in ngon(R, 56) if p[0] < R * 0.83] + []
@@ -219,6 +233,20 @@ def castle_clinton():
     cut(wall, door)
     box(3.4, 3.4, 0.2, at=(R * 0.83, 0, 0), material=gravel, name="threshold")
     cyl(R - T, 0.15, at=(0, 0, 0), material=gravel, seg=56)
+    # Photos (2010s aerial): a grey covered gallery rings the inside of the wall,
+    # two octagonal ticket kiosks with dark pyramid roofs stand in the yard,
+    # and the sally port has a raised stone portal.
+    slate = mat("cc-gallery-roof", "#7b7e80", 0.8)
+    gal = prism([(min(x, R * 0.83 - T), y) for x, y in ngon(R - T, 56)], 0.6, z0=H - 1.2, material=slate, name="gallery-roof")
+    cut(gal, prism([(min(x, R * 0.83 - T - 7), y) for x, y in ngon(R - T - 7, 56)], 3, z0=H - 2.5))
+    for a in range(10):
+        t = math.pi * (0.3 + 1.4 * a / 9)
+        cyl(0.18, H - 1.2, at=((R - T - 6.6) * math.cos(t), (R - T - 6.6) * math.sin(t), 0), material=stone_top, seg=5)
+    for ky in (-6, 6):
+        prism(ngon(2.6, 8, cx=-4, cy=ky), 3.0, material=mat("cc-kiosk", "#c9c2b4", 0.8), name="kiosk")
+        loft(ngon(3.0, 8, cx=-4, cy=ky), ngon(0.2, 8, cx=-4, cy=ky), 3.0, 5.2, material=mat("cc-kiosk-roof", "#3d4a4c", 0.7), name="kiosk-roof")
+    portal = box(1.2, 6.4, H + 1.2, at=(R * 0.83 + 0.4, 0, 0), material=stone_top, name="portal")
+    cut(portal, arch_cutter(3.4, 4.2, 4.0, at=(R * 0.83, 0, 0), pointed=False, axis="x"))
     # Battery Park lawn outside.
     box(90, 80, 0.1, at=(0, 0, -0.05), material=lawn, name="lawn")
     # Flagpole.
