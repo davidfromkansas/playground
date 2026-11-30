@@ -142,6 +142,10 @@ So the run never gets lost in the city (David, Nov 30, chose all five):
 - The line is hot pink (`palette.route`), glows (emissive 0.8) and draws over everything (no depth test, render order 10–12) with a dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals), so buildings never hide it.
 - The light wall is a fairly solid ribbon with a bright top edge, and a white pulse runs its length every 7 s.
 
+## Opening shot
+
+When a run is shown (`DioramaView` reveal → `scene.playIntro()`), the camera rides just behind the ball, low and close (zoom 5.5), while the route draws over 8 s; it faces along the route using a short look-ahead and turns smoothly so GPS wiggles don't swing it. Then it eases back over 2.2 s to the usual corner overview and hands control to the viewer. The wall and flags are hidden close up and return during the pull-back. Any tap, click or scroll skips to the overview. Skipped under reduced motion.
+
 ## Phones
 
 Mobile browsers (iOS Safari most of all) close a tab that holds too much image or GPU memory. `device.ts` flags phones and small-memory devices (`lowMemory`), and those get: a 2048 map instead of 4096, a 0.15–0.25 GB scan cache instead of 0.6–0.9 GB, 1.5× pixel ratio, a lower-poly globe, and only the next run prefetched. Painted map canvases are shrunk to 1×1 once uploaded to the GPU (`freeAfterUpload`), the in-memory scene cache keeps only recent runs (3 on phones, 10 elsewhere), and the diorama stops drawing while off screen.

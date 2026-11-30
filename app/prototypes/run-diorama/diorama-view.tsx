@@ -223,6 +223,8 @@ export function DioramaView({
         `Run Diorama: shown after ${((performance.now() - started.current) / 1000).toFixed(1)} s`,
       );
       revealedCb.current?.(run);
+      // Open on the ball: ride behind it as the route draws, then pull back.
+      scene.current?.playIntro();
     }
   }, [revealed, run, readyFor]);
   const step = status.state === "loading" ? 0 : done ? 2 : 1;

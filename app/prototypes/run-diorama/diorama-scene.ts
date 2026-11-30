@@ -40,6 +40,9 @@ const MAX_TREES = 7000;
 const MAX_BUILDINGS = 20000;
 const DRAW_MS = 7000;
 const HOLD_MS = 2500;
+/** The opening shot: chase the ball as the route draws, then pull back. */
+const CHASE_MS = 8000;
+const PULL_MS = 2200;
 
 export type Options = {
   buildings: boolean;
@@ -75,6 +78,8 @@ export class DioramaScene {
   private focusAt = 0;
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
   private film?: { progress: number };
+  /** The opening shot, while it plays: when it began and where the camera faces. */
+  private intro?: { t0: number; az?: number; pull?: number };
   /** Side of the current square in meters. */
   private frameSize = 0;
   /** Called before each reel frame, to place the camera. */
@@ -215,7 +220,7 @@ export class DioramaScene {
 
   setOptions(o: Options) {
     this.opts = o;
-    this.controls.autoRotate = o.spin && !this.reduced;
+    this.controls.autoRotate = o.spin && !this.reduced && !this.intro;
     if (this.buildingsMesh) this.buildingsMesh.visible = o.buildings;
     if (this.rooftopGroup) this.rooftopGroup.visible = o.buildings;
     if (this.treesGroup) this.treesGroup.visible = o.trees;
@@ -1120,6 +1125,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
     if (!this.shown && !this.film) return;
+    if (this.intro) this.introShot(now);
     if (this.film) this.onBeforeFrame?.(now);
     else this.controls.update();
     this.google?.update();
@@ -1167,8 +1173,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.runner.scale.setScalar(this.film ? Math.max(f, 0.55) : f);
       if (this.film) this.runner.visible = this.film.progress < 1;
       // Close up, the wall of light and the flags would curtain the streets.
-      if (this.wall) this.wall.mesh.visible = !this.film;
-      for (const p of this.pins) p.visible = !this.film;
+      // They come back as the opening shot pulls out.
+      const back = !this.film || (this.intro?.pull ?? 0) > 0.55;
+      if (this.wall) this.wall.mesh.visible = back;
+      for (const p of this.pins) p.visible = back;
     }
     if (
       !animating &&
@@ -1192,6 +1200,77 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
   /** The canvas the diorama is drawn on. */
   get domElement() {
     return this.renderer.domElement;
+  }
+
+  /**
+   * Opens a freshly shown run: the camera rides just behind the ball as the
+   * route draws, then eases back to the usual overview. Any touch, click or
+   * scroll on the diorama skips straight to the overview.
+   */
+  playIntro() {
+    if (this.reduced || !this.curve) return;
+    this.startFilm();
+    this.intro = { t0: performance.now() };
+    const skip = () => this.endIntro();
+    const el = this.renderer.domElement;
+    for (const e of ["pointerdown", "wheel"] as const)
+      el.addEventListener(e, skip, { once: true, passive: true });
+  }
+
+  private endIntro() {
+    if (!this.intro) return;
+    this.intro = undefined;
+    this.stopFilm();
+    // The route is already drawn: hold it, then carry on the usual loop.
+    this.start = performance.now() - DRAW_MS;
+  }
+
+  private introShot(now: number) {
+    const intro = this.intro!;
+    const curve = this.curve;
+    if (!curve) return this.endIntro();
+    const ease = (x: number) =>
+      x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    const k = Math.max(0, now - intro.t0) / CHASE_MS;
+    // Gentle start and finish, steady through the middle.
+    const progress = Math.min(1, (k < 0.08 ? (k * k) / 0.16 : k - 0.04) / 0.96);
+    const pull = ease(
+      Math.min(1, Math.max(0, (now - intro.t0 - CHASE_MS) / PULL_MS)),
+    );
+    if (pull >= 1) return this.endIntro();
+    intro.pull = pull;
+    // Face along the route: from a little behind the ball to a little
+    // ahead of it, so GPS wiggles don't swing the camera.
+    const m = this.root.matrixWorld;
+    const p = Math.min(progress, 0.999);
+    const a = curve.getPointAt(Math.max(0, p - 0.015)).applyMatrix4(m);
+    const b = curve.getPointAt(Math.min(1, p + 0.03)).applyMatrix4(m);
+    const dx = b.x - a.x,
+      dz = b.z - a.z;
+    if (dx * dx + dz * dz > 1e-6) {
+      // The camera sits opposite the way the ball is heading.
+      const want = Math.atan2(-dx, -dz);
+      if (intro.az === undefined) intro.az = want;
+      else {
+        const d = Math.atan2(
+          Math.sin(want - intro.az),
+          Math.cos(want - intro.az),
+        );
+        intro.az += d * 0.06;
+      }
+    }
+    const c = this.controls;
+    const home = Math.atan2(
+      c.position0.x - c.target0.x,
+      c.position0.z - c.target0.z,
+    );
+    const chase = intro.az ?? home;
+    const turn = Math.atan2(Math.sin(home - chase), Math.cos(home - chase));
+    this.filmShot(
+      progress,
+      pull,
+      THREE.MathUtils.radToDeg(chase + turn * pull),
+    );
   }
 
   /** Hands the camera and the route to the reel. */
@@ -1235,7 +1314,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     // corner height as it pulls back.
     const reach = c.position0.distanceTo(home);
     const usual = Math.acos((c.position0.y - home.y) / reach);
-    const polar = THREE.MathUtils.lerp(usual + 0.22, usual, pull);
+    const polar = THREE.MathUtils.lerp(usual + 0.3, usual, pull);
     const az = THREE.MathUtils.degToRad(azimuth);
     this.camera.position.set(
       target.x + reach * Math.sin(polar) * Math.sin(az),
