@@ -880,6 +880,21 @@ export class Bridges {
               return true;
       return false;
     };
+    // Another deck passing under this spot: a pier here would stab through it.
+    const over = (x: number, z: number, h: number, self: number) => {
+      const cx = Math.floor(x / CELL),
+        cz = Math.floor(z / CELL);
+      for (let a = cx - 1; a <= cx + 1; a++)
+        for (let b = cz - 1; b <= cz + 1; b++)
+          for (const q of grid.get(`${a},${b}`) ?? [])
+            if (
+              q.s !== self &&
+              q.h < h - 2 &&
+              Math.hypot(q.x - x, q.z - z) < q.half + 4
+            )
+              return true;
+      return false;
+    };
     const covered = (x: number, z: number, h: number, self: number) =>
       near(x, z, h, self, 2);
     // A railing standing on another deck (a ramp merging, two roads
@@ -1000,7 +1015,12 @@ export class Bridges {
         const hung =
           this.hung(comp, L[i]) ||
           (spanned.has(comp) && this.water(L[i][0], L[i][1]));
-        if (!hung && sincePier >= 48 && h0 - g > 5) {
+        if (
+          !hung &&
+          sincePier >= 48 &&
+          h0 - g > 5 &&
+          !over(L[i][0], L[i][1], h0, si)
+        ) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
           pier.rotateY(
@@ -1098,7 +1118,13 @@ export class Bridges {
         const runs: THREE.Vector3[][] = [[]];
         for (let t = H.a0; t <= H.a1 + 0.01; t += 4) {
           const [x, z] = at(t, s);
-          if (!this.inside([x, z])) {
+          // A side span's cable ends where it comes down to the deck (its
+          // anchorage), rather than trailing over the approach ramps.
+          // Likewise where it would pass through another deck.
+          const low =
+            ((t < 0 || t > H.len) && cableY(t) - this.hangDeck(H, t) < 3) ||
+            near(x, z, cableY(t), -1, 1);
+          if (!this.inside([x, z]) || low) {
             if (runs[runs.length - 1].length) runs.push([]);
             continue;
           }
@@ -1123,7 +1149,7 @@ export class Bridges {
             deck = this.hangDeck(H, t);
           if (y - deck < 2) continue;
           const [x, z] = at(t, s);
-          if (!this.inside([x, z])) continue;
+          if (!this.inside([x, z]) || near(x, z, y, -1, 1)) continue;
           cables.push(
             paint(
               rod(
