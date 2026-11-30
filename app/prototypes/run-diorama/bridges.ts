@@ -9,7 +9,12 @@ const SIDE = "#e9e4da";
 const RAIL = "#f5f2ec";
 const CABLE = "#f1ede4";
 
-type Span = { road: Road; ids: number[] };
+type Span = {
+  road: Road;
+  ids: number[];
+  /** The deck height Google's scan shows at each point, where it shows one. */
+  scan?: number[];
+};
 /** A bridge tower, shaped from the part of Google's scan above the deck. */
 type Tower = {
   comp: number;
@@ -283,6 +288,7 @@ export class Bridges {
           .sort((a, b) => a - b);
         return w.length ? w[Math.floor(w.length * 0.3)] : NaN;
       });
+      span.scan = deck;
       deck.forEach((d, i) => {
         const nd = this.nodes[ids[i]];
         // Trust the scan only near the expected deck: it also sees water,
@@ -328,11 +334,15 @@ export class Bridges {
       d: Point;
     };
     const cells = new Map<string, Cell>();
-    for (const { road, ids } of this.spans) {
+    for (const { road, ids, scan } of this.spans) {
       const comp = this.nodes[ids[0]].comp;
       if (this.comps[comp].length < 250) continue;
-      const L = road.line,
-        H = road.heights!;
+      const L = road.line;
+      // Heights above the deck as the scan itself shows it, so a model deck
+      // that sits a little off the scan's never reads as a tower.
+      const H = road.heights!.map((h, i) =>
+        scan && Number.isFinite(scan[i]) ? scan[i] : h,
+      );
       const half = deckHalf(road);
       for (let i = 0; i < L.length - 1; i++) {
         const [ax, az] = L[i],
@@ -401,7 +411,8 @@ export class Bridges {
         const [a, b] = [mid(groups[i]), mid(groups[j])];
         if (
           groups[i][0].comp === groups[j][0].comp &&
-          Math.hypot(a[0] - b[0], a[1] - b[1]) < 50
+          Math.hypot(a[0] - b[0], a[1] - b[1]) < 50 &&
+          this.tower([...groups[i], ...groups[j]])
         ) {
           groups[i].push(...groups[j]);
           groups.splice(j, 1);
