@@ -61,8 +61,8 @@ def one_wtc():
     """One World Trade Center (SOM, 2014): a 61 m square, 57 m windowless podium
     with glass fins, then a tower whose corners chamfer into eight tall triangles
     so the 417 m roof is a square turned 45°; parapet, spire to 541 m."""
-    glass = mat("wtc-glass", "#7d95a8", 0.08, 0.6)
-    glass_dark = mat("wtc-glass-dark", "#536b80", 0.1, 0.5)
+    glass = mat("wtc-glass", "#9bb3c6", 0.08, 0.5)
+    glass_dark = mat("wtc-glass-dark", "#7890a4", 0.1, 0.5)
     fin = mat("wtc-fin", "#c9d3da", 0.25, 0.7)
     steel = mat("wtc-steel", "#d9dde0", 0.3, 0.8)
     beacon = mat("wtc-beacon", "#f3f7ff", 0.3, glow=4.0)
@@ -1137,7 +1137,7 @@ def colgate_clock():
     R = 7.6
     cz = 2.0 + R
     box(16, 6, 2.0, material=base, name="base")
-    rim = prism(ngon(R, 8, math.pi / 8), 0.5, material=red, name="rim")
+    rim = prism(ngon(R, 8, math.pi / 8), 0.5, material=mat("cg-rim", "#2e2f31", 0.6, 0.4), name="rim")  # photos: dark steel octagon
     rim.rotation_euler = (math.pi / 2, 0, 0)
     rim.location = (0, -1.0, cz)
     disc = prism(ngon(R - 0.6, 8, math.pi / 8), 0.6, material=face, name="face")
@@ -1145,7 +1145,7 @@ def colgate_clock():
     disc.location = (0, -1.1, cz)
     for h in range(12):
         a = math.pi / 2 - h * math.pi / 6
-        box(0.5 if h % 3 else 0.9, 0.2, 1.4 if h % 3 else 2.0, at=((R - 1.8) * math.cos(a), -1.8, cz + (R - 1.8) * math.sin(a) - 0.7), material=black, rot=0, name="mark")
+        box(0.5 if h % 3 else 0.9, 0.2, 1.4 if h % 3 else 2.0, at=((R - 1.8) * math.cos(a), -1.8, cz + (R - 1.8) * math.sin(a) - 0.7), material=red, rot=0, name="mark")
     # Hands at 10:10.
     for ang, ln in ((math.radians(150), 4.0), (math.radians(30), 6.0)):
         tube([(0, -1.9, cz), (ln * math.cos(ang), -1.9, cz + ln * math.sin(ang))], 0.25, black, seg=4)
