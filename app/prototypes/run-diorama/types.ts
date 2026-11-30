@@ -6,6 +6,13 @@ export type Run = {
   /** Local start time from Strava, e.g. "2026-11-07T11:30:48". */
   start?: string;
   distanceKm: number;
+  /** From Strava when connected; older saved runs may lack them. */
+  movingSec?: number;
+  elapsedSec?: number;
+  /** Total climb in meters. */
+  climbM?: number;
+  /** Average heart rate, when recorded. */
+  heartRate?: number;
   polyline: string;
 };
 

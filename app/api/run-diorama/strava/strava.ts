@@ -124,6 +124,10 @@ type Activity = {
   type?: string;
   start_date_local: string;
   distance: number;
+  moving_time?: number;
+  elapsed_time?: number;
+  total_elevation_gain?: number;
+  average_heartrate?: number;
   max_speed?: number;
   map?: { summary_polyline?: string | null };
 };
@@ -162,6 +166,16 @@ export async function allRuns(access: string, refresh: string) {
         date: a.start_date_local.slice(0, 10),
         start: a.start_date_local.slice(0, 19),
         distanceKm: Math.round(a.distance / 10) / 100,
+        movingSec: a.moving_time,
+        elapsedSec: a.elapsed_time,
+        climbM:
+          a.total_elevation_gain === undefined
+            ? undefined
+            : Math.round(a.total_elevation_gain),
+        heartRate:
+          a.average_heartrate === undefined
+            ? undefined
+            : Math.round(a.average_heartrate),
         polyline: poly,
       });
     }

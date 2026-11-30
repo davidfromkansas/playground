@@ -7,13 +7,14 @@ import { cityGroups, type CityGroup } from "./reel";
 import { decodePolyline } from "./geo";
 import { DioramaView } from "./diorama-view";
 import { StravaCorner } from "./strava-bar";
+import { RunCard } from "./run-card";
+import { placeTitle } from "./run-stats";
 import { sceneFor } from "./scene-data";
 import { defaults } from "./data";
 import type { StravaState } from "./load-runs";
 import type { Run } from "./types";
 
-const name = (c: CityGroup) =>
-  c.place.city || c.place.state || c.place.country || "Somewhere";
+const name = (c: CityGroup) => placeTitle(c.place);
 
 const count = (n: number) => (n === 1 ? "1 run" : `${n} runs`);
 
@@ -220,65 +221,44 @@ function Diorama({
           if (next) void sceneFor(next, defaults.padding).full.catch(() => {});
         }}
       />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-3 p-4 [&>*]:pointer-events-auto">
-        <Button
-          variant="secondary"
-          className="min-h-11 shrink-0"
-          onClick={back}
-          aria-label="Back to the globe"
-        >
-          <ArrowLeft />
-          <span className="hidden sm:inline">Globe</span>
-        </Button>
-        <div className="min-w-0 flex-1 rounded-lg bg-card/90 px-3 py-1.5 shadow-sm">
-          <p className="truncate text-sm font-semibold text-foreground">
-            {run.name}
-          </p>
-          <p className="truncate text-xs text-muted-foreground">
-            {name(city)} ·{" "}
-            {new Date(run.date).toLocaleDateString(undefined, {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}{" "}
-            · {run.distanceKm.toFixed(1)} km
-            {/^\d+$/.test(run.id) && (
-              <>
-                {" · "}
-                <a
-                  href={`https://www.strava.com/activities/${run.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-[#FC5200] underline underline-offset-2"
-                >
-                  View on Strava
-                </a>
-              </>
-            )}
-          </p>
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-3 p-4 [&_button]:pointer-events-auto [&>div:last-child]:pointer-events-auto">
+        <div className="flex items-center justify-between gap-3">
+          <Button
+            variant="secondary"
+            className="min-h-11 shrink-0"
+            onClick={back}
+            aria-label="Back to the globe"
+          >
+            <ArrowLeft />
+            <span className="hidden sm:inline">Globe</span>
+          </Button>
+          {city.runs.length > 1 && (
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="text-sm text-muted-foreground tabular-nums">
+                {i + 1} of {city.runs.length}
+              </span>
+              <Button
+                variant="secondary"
+                className="min-h-11 min-w-11"
+                disabled={!prev}
+                onClick={() => prev && show(prev)}
+                aria-label="Newer run here"
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                variant="secondary"
+                className="min-h-11 min-w-11"
+                disabled={!next}
+                onClick={() => next && show(next)}
+                aria-label="Older run here"
+              >
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
         </div>
-        {city.runs.length > 1 && (
-          <div className="flex shrink-0 gap-2">
-            <Button
-              variant="secondary"
-              className="min-h-11 min-w-11"
-              disabled={!prev}
-              onClick={() => prev && show(prev)}
-              aria-label="Newer run here"
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              variant="secondary"
-              className="min-h-11 min-w-11"
-              disabled={!next}
-              onClick={() => next && show(next)}
-              aria-label="Older run here"
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        )}
+        <RunCard run={run} place={city.place} />
       </div>
     </div>
   );

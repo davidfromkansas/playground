@@ -17,7 +17,12 @@ function keepSame(prev: Run[], next: Run[]) {
   const old = new Map(prev.map((r) => [r.id, r]));
   return next.map((r) => {
     const o = old.get(r.id);
-    return o && o.polyline === r.polyline && o.name === r.name ? o : r;
+    return o &&
+      o.polyline === r.polyline &&
+      o.name === r.name &&
+      o.movingSec === r.movingSec
+      ? o
+      : r;
   });
 }
 

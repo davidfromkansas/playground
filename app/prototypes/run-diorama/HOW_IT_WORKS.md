@@ -33,14 +33,14 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
                                v
              DioramaScene (three.js, orthographic iso camera)
              height-field top draped with a painted 4096px map (2048px on GPUs under 8192),
-             soil-strata sides, buildings (walls + windows + roofs),
+             thin soil-strata sides (floor 2.5% of the square below the rim's lowest point), buildings (walls + windows + roofs),
              instanced trees,
              route tube + runner, start/finish flags (the tube thins as you zoom in, so it stays a line on screen)
 ```
 
 ## Frontend / API
 
-- The page is one immersive, full-screen view (fixed over the site header, page scroll locked): the clay globe. A pin opens its place: one run goes straight to its diorama, several open the Gallery first. The diorama opens over the globe in the same view, with Back (or Escape) to the globe or the gallery it came from, the run's name, place, date, distance and "View on Strava", and previous/next (buttons or arrow keys) through the runs in that place. There are no other controls: every diorama uses the defaults in `data.ts` (David's call, Nov 30).
+- The page is one immersive, full-screen view (fixed over the site header, page scroll locked): the clay globe. A pin opens its place: one run goes straight to its diorama, several open the Gallery first. The diorama opens over the globe in the same view, with Back (or Escape) to the globe or the gallery it came from, a card headed by the place ("City, Country") with the run's name, day and start time, then its figures (distance, moving time, pace, elapsed time when stops added over a minute, climb, average heart rate; only those Strava has) and "View on Strava" (`run-card.tsx`, `run-stats.ts`), and previous/next (buttons or arrow keys) through the runs in that place. There are no other controls: every diorama uses the defaults in `data.ts` (David's call, Nov 30).
 - `use-runs.ts` owns the run list, Google key and Strava state; `run-globe.tsx` owns which place and run are open.
 - `DioramaView` (with `fill`) fills the view; its weather, credits and retry notes sit over the bottom. It creates the scene once, then rebuilds the model when the run changes.
 - Drag to orbit, scroll or pinch to zoom toward the cursor. Panning is off so the model stays centred.
@@ -140,7 +140,7 @@ Mobile browsers (iOS Safari most of all) close a tab that holds too much image o
 
 ## Live Strava runs
 
-`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The globe then shows a small "Connect with Strava" button in the lower-right corner (until connected; a browser that isn't connected only sees `RUN_DIORAMA_RUNS`): `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
+`/api/run-diorama/runs` returns every outdoor run (with moving and elapsed time, climb and average heart rate) (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The globe then shows a small "Connect with Strava" button in the lower-right corner (until connected; a browser that isn't connected only sees `RUN_DIORAMA_RUNS`): `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
 
 ### Other people (Login with Strava)
 
@@ -190,7 +190,7 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
 - `strava-bar.tsx` — the small Strava connect button.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.
-- `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
+- `light-wall.ts` — the glowing curtain of light rising from the route (7.5% of the square tall, the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
 - `run-globe.tsx`, `clay-globe.ts` — the full-screen globe, gallery and diorama view; `diorama-view.tsx` — the diorama canvas and its notes; `run-carousel.tsx` — `routePath` for the loader.
 - `device.ts` — phone detection and freeing canvases after upload.
 - `metadata.json` — gallery entry.

@@ -303,7 +303,8 @@ export class DioramaScene {
     this.frameSize = f.size;
     const half = f.size / 2;
     const y = (x: number, z: number) => (heightAt(t, f, x, z) - t.min) * relief;
-    const thickness = f.size * 0.07;
+    // A thin slab, so the city reads as the subject rather than the soil.
+    const thickness = f.size * 0.025;
     this.root.scale.setScalar(WORLD / f.size);
     this.root.position.y = -((t.max - t.min) * relief * WORLD) / f.size / 2;
 
@@ -603,6 +604,13 @@ export class DioramaScene {
       [0.75, 1, 3],
     ] as const;
     const colors = palette.soil.map((c) => new THREE.Color(c));
+    // The slab's floor sits a little under the lowest point of its rim, not
+    // under the lowest point anywhere, so a valley inside doesn't make every
+    // side deep. The floor is never seen from above.
+    let rim = Infinity;
+    for (let k = 0; k < n; k++)
+      rim = Math.min(rim, h[k], h[(n - 1) * n + k], h[k * n], h[k * n + n - 1]);
+    const floor = (rim - min) * relief - thickness;
     const p: number[] = [],
       c: number[] = [],
       idx: number[] = [];
@@ -620,7 +628,7 @@ export class DioramaScene {
           const x = -half + (2 * half * i) / (n - 1),
             z = -half + (2 * half * j) / (n - 1);
           const topY = (h[j * n + i] - min) * relief;
-          const span = topY + thickness;
+          const span = topY - floor;
           for (const frac of [a, b]) {
             p.push(x, topY - span * frac, z);
             const col = colors[band];
@@ -650,7 +658,7 @@ export class DioramaScene {
       new THREE.PlaneGeometry(half * 2, half * 2).rotateX(Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: palette.base }),
     );
-    base.position.y = -thickness;
+    base.position.y = floor;
     const group = new THREE.Group();
     group.add(mesh, base);
     return group;
@@ -1068,7 +1076,8 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.wall = new LightWall(
       this.curve,
       Math.min(4000, pts.length),
-      size * 0.025,
+      // Three times its first height, so the route stands out over the city.
+      size * 0.075,
       palette.route,
       radius,
     );
