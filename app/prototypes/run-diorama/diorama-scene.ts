@@ -8,6 +8,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
+import { freeAfterUpload, lowMemory } from "./device";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
 import { tunnelPortals } from "./tunnels";
 import { hash, pointInRing, ringArea } from "./geo";
@@ -128,7 +129,7 @@ export class DioramaScene {
       antialias: true,
       alpha: true,
     });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.shadowMap.enabled = true;
     // Smoothly filtered soft shadows (PCF with a radius dithers into speckles).
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -142,7 +143,9 @@ export class DioramaScene {
     // Cool sky fill and a green bounce from the ground, against a warm sun.
     this.sun.position.set(-70, 120, 45);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    // Phones: a quarter of the shadow memory; at phone size it looks the same.
+    const shadow = lowMemory ? 2048 : 4096;
+    this.sun.shadow.mapSize.set(shadow, shadow);
     const sc = this.sun.shadow.camera;
     sc.left = sc.bottom = -95;
     sc.right = sc.top = 95;
@@ -185,7 +188,7 @@ export class DioramaScene {
       this.renderer,
       new THREE.WebGLRenderTarget(1, 1, {
         type: THREE.HalfFloatType,
-        samples: 4,
+        samples: lowMemory ? 2 : 4,
       }),
     );
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -195,7 +198,7 @@ export class DioramaScene {
       distanceExponent: 1.5,
       thickness: 1.5,
       scale: 1.1,
-      samples: 12,
+      samples: lowMemory ? 6 : 12,
     });
     this.ao.blendIntensity = 0.9;
     // Glowing, see-through things (the light wall) shouldn't darken as if
@@ -233,7 +236,7 @@ export class DioramaScene {
     if (!width || !height) return;
     this.renderer.setSize(width, height, false);
     // Full screen resolution (up to 2×), so zoomed-out detail stays sharp.
-    this.composer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.composer.setPixelRatio(pixelRatio());
     this.composer.setSize(width, height);
     const aspect = width / height;
     const halfH = Math.max(50, 74 / aspect);
@@ -351,9 +354,13 @@ export class DioramaScene {
     // Top surface: a height field draped with the painted map.
     // A sharper map where the GPU allows, so street markings stay crisp
     // when zoomed in.
-    const sharp = this.renderer.capabilities.maxTextureSize >= 8192;
+    // Phones keep 2048: a 4096 map alone holds about 150 MB, which is
+    // enough for iOS Safari to close the tab.
+    const sharp =
+      !lowMemory && this.renderer.capabilities.maxTextureSize >= 8192;
     const { canvas, mask } = paintMap(f, features, sharp ? 4096 : 2048);
     const map = new THREE.CanvasTexture(canvas);
+    freeAfterUpload(map);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     const n = t.n;
@@ -1137,8 +1144,16 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.root.add(tube, this.wall.mesh, this.runner, ...this.pins);
   }
 
+  /** Off screen the diorama stops drawing, leaving the GPU to the globe. */
+  private shown = true;
+  set active(v: boolean) {
+    this.shown = v;
+    this.dirty = true;
+  }
+
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
+    if (!this.shown && !this.film) return;
     if (this.film) this.onBeforeFrame?.(now);
     else this.controls.update();
     this.google?.update();
@@ -1418,4 +1433,9 @@ function leafyCrown() {
   parts.forEach((p) => p.dispose());
   g.computeVertexNormals();
   return g;
+}
+
+/** Full sharpness on computers; phones stop at 1.5×, where their pixels are too small to tell. */
+function pixelRatio() {
+  return Math.min(lowMemory ? 1.5 : 2, window.devicePixelRatio);
 }

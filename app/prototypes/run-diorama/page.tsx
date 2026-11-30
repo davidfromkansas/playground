@@ -16,6 +16,7 @@ import {
   type StravaState,
 } from "./load-runs";
 import type { Run, Settings } from "./types";
+import { lowMemory } from "./device";
 
 /**
  * The new list, reusing the objects of runs that haven't changed, so a
@@ -163,7 +164,11 @@ export default function RunDiorama() {
           // The runs either side load their maps in the background, so
           // stepping through the carousel opens them straight away.
           const i = runs.findIndex((x) => x.id === r.id);
-          for (const n of [runs[i + 1], runs[i - 1], runs[i + 2]])
+          // Phones fetch only the next one, to keep memory free.
+          const near = lowMemory
+            ? [runs[i + 1]]
+            : [runs[i + 1], runs[i - 1], runs[i + 2]];
+          for (const n of near)
             if (n && i >= 0)
               void sceneFor(n, settings.padding).full.catch(() => {});
         }}

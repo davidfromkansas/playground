@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { feature } from "topojson-client";
 import type { Topology, GeometryCollection } from "topojson-specification";
 import type { CityGroup } from "./reel";
+import { freeAfterUpload, lowMemory } from "./device";
 
 /**
  * The claymation Earth: a lumpy plasticine ball with puffy continents pressed
@@ -57,7 +58,9 @@ export class ClayGlobe {
       antialias: true,
       alpha: true,
     });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.setPixelRatio(
+      Math.min(lowMemory ? 1.5 : 2, window.devicePixelRatio),
+    );
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -78,7 +81,7 @@ export class ClayGlobe {
     const key = new THREE.DirectionalLight(0xfff0dc, 2.4);
     key.position.set(3, 4, 4);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.setScalar(lowMemory ? 1024 : 2048);
     key.shadow.radius = 6;
     key.shadow.bias = -0.0005;
     const s = key.shadow.camera as THREE.OrthographicCamera;
@@ -114,6 +117,7 @@ export class ClayGlobe {
     this.fingerprint.wrapS = this.fingerprint.wrapT = THREE.RepeatWrapping;
     this.fingerprint.repeat.set(3, 2);
     const map = new THREE.CanvasTexture(color);
+    freeAfterUpload(map);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
     const geo = clayBall(height);
@@ -492,7 +496,10 @@ function paint(mask: HTMLCanvasElement) {
 
 /** A sphere pushed in and out by the height map. */
 function clayBall(height: Float32Array) {
-  const geo = new THREE.SphereGeometry(1, 384, 192);
+  // Phones: a quarter of the vertices, still smooth at phone size.
+  const geo = lowMemory
+    ? new THREE.SphereGeometry(1, 192, 96)
+    : new THREE.SphereGeometry(1, 384, 192);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const v = new THREE.Vector3();

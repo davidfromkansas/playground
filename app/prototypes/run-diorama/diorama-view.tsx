@@ -74,10 +74,16 @@ export function DioramaView({
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
+    // Scrolled away (up to the globe, say), it stops drawing.
+    const seen = new IntersectionObserver(
+      ([e]) => (s.active = e.isIntersecting),
+    );
+    seen.observe(el);
     sceneCb.current?.(s);
     return () => {
       sceneCb.current?.(null);
       observer.disconnect();
+      seen.disconnect();
       s.dispose();
       scene.current = null;
     };

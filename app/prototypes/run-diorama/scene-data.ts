@@ -6,6 +6,7 @@ import { loadOverture } from "./overture";
 import { loadLandcover } from "./landcover";
 import { dropScene, readScene, writeScene } from "./scene-cache";
 import type { Run, SceneData } from "./types";
+import { lowMemory } from "./device";
 
 const GRID = 160;
 
@@ -28,16 +29,21 @@ export type SceneJob = {
 const BRIDGE_BUDGET_MS = 1500;
 
 const cache = new Map<string, SceneJob>();
+/** Recent runs kept in memory; older ones reload from the browser's saved copy. */
+const KEEP = lowMemory ? 3 : 10;
 
 /** Cached per run and cutout size. */
 export function sceneFor(run: Run, padding: number): SceneJob {
   const key = `${run.id}:${padding}`;
   let job = cache.get(key);
-  if (!job) {
+  if (job) cache.delete(key);
+  else {
     job = cached(run, padding, key);
-    cache.set(key, job);
     job.full.catch(() => cache.delete(key));
   }
+  // Newest last, so the oldest is dropped first.
+  cache.set(key, job);
+  while (cache.size > KEEP) cache.delete(cache.keys().next().value!);
   return job;
 }
 

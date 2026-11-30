@@ -8,6 +8,7 @@ import {
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { ClayPainter, type ClayFrame } from "./clay-material";
 import { capture, type Capture } from "./google-samples";
+import { lowMemory } from "./device";
 
 const DRACO = "https://www.gstatic.com/draco/versioned/decoders/1.5.7/";
 
@@ -102,10 +103,12 @@ export class GoogleCity {
     // The library's shared queues are sized for a streaming globe viewer;
     // the scan wants its whole square at once, so download and decode wider.
     // The cache must also hold a dense square without stalling new requests.
-    tiles.downloadQueue.maxJobsPerOrigin = 64;
-    tiles.parseQueue.maxJobs = 12;
-    tiles.lruCache.minBytesSize = 0.6 * 2 ** 30;
-    tiles.lruCache.maxBytesSize = 0.9 * 2 ** 30;
+    // Phones get a cache a quarter the size: the scan is only measured, and
+    // nearly a gigabyte of it is what made mobile browsers close the tab.
+    tiles.downloadQueue.maxJobsPerOrigin = lowMemory ? 24 : 64;
+    tiles.parseQueue.maxJobs = lowMemory ? 4 : 12;
+    tiles.lruCache.minBytesSize = (lowMemory ? 0.15 : 0.6) * 2 ** 30;
+    tiles.lruCache.maxBytesSize = (lowMemory ? 0.25 : 0.9) * 2 ** 30;
     tiles.registerPlugin(
       new GoogleCloudAuthPlugin({ apiToken: opts.key, autoRefreshToken: true }),
     );
