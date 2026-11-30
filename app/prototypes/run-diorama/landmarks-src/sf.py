@@ -801,9 +801,9 @@ def sf_city_hall():
     """1915, Bakewell & Brown. About 119 × 82 m, four storeys of white granite on a
     rusticated base, the dome 93.7 m to the lantern top, black and gold. Front
     (the Polk Street portico) faces -y."""
-    granite = mat("ch-granite", "#dfdbd1", 0.85)
-    granite_dk = mat("ch-granite-dk", "#c4beb2", 0.88)
-    dome_m = mat("ch-dome", "#3e4a48", 0.5, 0.3)
+    granite = mat("ch-granite", "#ddd5c3", 0.85)
+    granite_dk = mat("ch-granite-dk", "#c2b9a6", 0.88)
+    dome_m = mat("ch-dome", "#59625f", 0.5, 0.3)
     gold = mat("ch-gold", "#c9a24a", 0.35, 0.8)
     glass = mat("ch-glass", "#3f474b", 0.3, 0.2)
     roof = mat("ch-roof", "#8e938f", 0.8)
@@ -858,17 +858,17 @@ def sf_city_hall():
     cyl(17.0, 1.6, at=(0, 0, H + 21), material=granite_dk, seg=40)
     cyl(15.4, 3.2, at=(0, 0, H + 22.6), material=granite, seg=40, name="attic")
     zd = H + 25.8
-    dome(15.0, at=(0, 0, zd), material=dome_m, squash=1.25, seg=32, name="dome")
+    dome(15.0, at=(0, 0, zd), material=dome_m, squash=1.4, seg=32, name="dome")
     # Gilded ribs.
     for i in range(16):
         a = i * 2 * math.pi / 16
         pts = []
         for k in range(9):
             t = k / 8 * math.pi / 2 * 0.93
-            pts.append((15.15 * math.cos(t) * math.cos(a), 15.15 * math.cos(t) * math.sin(a), zd + 15.0 * 1.25 * math.sin(t) + 0.1))
-        tube(pts, 0.28, gold, seg=4, name="rib")
+            pts.append((15.15 * math.cos(t) * math.cos(a), 15.15 * math.cos(t) * math.sin(a), zd + 15.0 * 1.4 * math.sin(t) + 0.1))
+        tube(pts, 0.2, gold, seg=4, name="rib")
     # Lantern: a small colonnaded drum, gilded cupola and finial.
-    zl = zd + 15.0 * 1.25 - 0.8
+    zl = zd + 15.0 * 1.4 - 0.8
     cyl(4.2, 1.0, at=(0, 0, zl), material=granite_dk, seg=20)
     cyl(3.4, 8.0, at=(0, 0, zl + 1.0), material=granite, seg=20, name="lantern")
     for i in range(12):
@@ -876,7 +876,8 @@ def sf_city_hall():
         cyl(0.3, 7.0, at=(3.8 * math.cos(a), 3.8 * math.sin(a), zl + 1.0), material=granite, seg=6)
     cyl(4.0, 0.8, at=(0, 0, zl + 9.0), material=gold, seg=20)
     dome(3.4, at=(0, 0, zl + 9.8), material=gold, squash=1.2, seg=16)
-    cyl(0.5, 4.2, at=(0, 0, zl + 13.8), material=gold, seg=8, r2=0.1)
+    cyl(1.2, 6.5, at=(0, 0, zl + 13.0), material=granite, seg=8, r2=0.2)
+    cyl(0.3, 2.0, at=(0, 0, zl + 19.5), material=gold, seg=6, r2=0.05)
 
 
 def painted_ladies():
@@ -887,16 +888,15 @@ def painted_ladies():
     roof = mat("pl-roof", "#4c4a4a", 0.85)
     glass = mat("pl-glass", "#2f3940", 0.3, 0.2)
     stairs = mat("pl-stairs", "#b9b1a2", 0.9)
-    walls = ["#a9b8ac", "#c9b58b", "#9fb2bf", "#d4c4a2", "#a7bea9", "#c3b19a", "#8fa6b4"]
-    accents = ["#6b8471", "#8b5a3c", "#5d7489", "#7b5d4d", "#6c7f5f", "#7c4b4b", "#4d5f6c"]
+    walls = ["#9aa996", "#e1ddd0", "#d8cfa8", "#cdd6d8", "#a9bccb", "#b9c4c3", "#c3c9b8"]
+    accents = ["#5f7360", "#6f7f8c", "#8b6a3c", "#5d7489", "#3f5a74", "#6b7778", "#6c7f5f"]
     W, D = 7.6, 17.0
     for i in range(7):
         # x runs north; the houses step down toward Hayes Street (−x).
         x = (i - 3) * W
-        z0 = 1.4 * i
+        z0 = 0.6 * i
         wall = mat(f"pl-wall-{i}", walls[i], 0.8)
         acc = mat(f"pl-accent-{i}", accents[i], 0.8)
-        box(W - 0.3, D, 9.5, at=(x, 0, 0), material=wall, name="house")
         if z0 > 0:
             box(W - 0.3, D, z0, at=(x, 0, -0.01), material=stairs, name="footing")
         zz = z0
@@ -907,6 +907,10 @@ def painted_ladies():
         tri.scale.z = 1
         pyramid(W - 0.8, 0.5, 5.0, at=(x - 0.15, D / 2 + 0.3, zz + 9.5), material=acc, name="gable-face")
         box(W - 0.2, 0.6, 0.6, at=(x - 0.15, D / 2 + 0.35, zz + 9.2), material=trim, name="cornice")
+        # White bargeboards along the gable rakes, and a sunburst panel.
+        tube([(x - W / 2 + 0.1, D / 2 + 0.5, zz + 9.5), (x, D / 2 + 0.5, zz + 14.7), (x + W / 2 - 0.4, D / 2 + 0.5, zz + 9.5)], 0.22, trim, seg=4)
+        box(2.6, 0.2, 1.6, at=(x - 0.1, D / 2 + 0.55, zz + 10.4), material=trim, name="gable-panel")
+        box(1.2, 0.2, 1.2, at=(x - 0.1, D / 2 + 0.6, zz + 10.6), material=glass, name="gable-win")
         # Two-storey angled bay window on one side of the front.
         bx = x - 1.3
         loft([(bx - 1.9, D / 2), (bx + 1.9, D / 2), (bx + 1.2, D / 2 + 1.0), (bx - 1.2, D / 2 + 1.0)][::-1],
