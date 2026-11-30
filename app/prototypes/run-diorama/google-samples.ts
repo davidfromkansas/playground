@@ -277,7 +277,8 @@ function toy(
       ),
     );
   }
-  let { h, s, l } = hsl;
+  const { h } = hsl;
+  let { s, l } = hsl;
   if (s < 0.08 && kind === "wall") {
     // Grey walls stay neutral: a concrete or stone tone at the scan's
     // lightness.
