@@ -112,7 +112,7 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 
 ## Land cover
 
-ESA WorldCover is painted as the base layer of the map texture (blurred to soften its 10 m cells): trees, grass and shrubs, crops, built-up ground in a paved tone, bare ground, snow and wetland. Mapped areas draw on top. Tree-cover cells also plant trees every 13 m (75% kept) where nothing blocks them, which fills in back gardens and street canopy the map doesn't list.
+ESA WorldCover is painted as the base layer of the map texture (blurred to soften its 10 m cells): trees, grass and shrubs, crops, built-up ground in a paved tone, bare ground, snow and wetland. Mapped areas draw on top; residential areas are painted a lawn green, since yards show between houses. Tree-cover cells also plant trees every 13 m (75% kept) where nothing blocks them, which fills in back gardens and street canopy the map doesn't list.
 
 ## AI Usage
 

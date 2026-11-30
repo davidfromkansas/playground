@@ -206,6 +206,12 @@ export class DioramaScene {
     // A soft bloom after dark, so lit windows, the route and headlights glow.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0, 0.5, 0.82);
     this.bloom.enabled = false;
+    // Add light only, keep the canvas see-through around the model.
+    const blend = this.bloom.blendMaterial;
+    blend.blending = THREE.CustomBlending;
+    blend.blendSrc = blend.blendDst = THREE.OneFactor;
+    blend.blendSrcAlpha = THREE.ZeroFactor;
+    blend.blendDstAlpha = THREE.OneFactor;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.frame = requestAnimationFrame(this.loop);

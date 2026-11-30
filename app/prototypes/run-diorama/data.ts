@@ -74,7 +74,7 @@ export const palette = {
   wetland: "#7fbf8f",
   pitch: "#7dbb6a",
   pitchLine: "#e9f3df",
-  residential: "#cfd8b4",
+  residential: "#b3cc8e",
   industrial: "#cfc9bd",
   paving: "#cdc8be",
   water: "#3fa6e0",

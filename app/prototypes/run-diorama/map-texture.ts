@@ -228,7 +228,7 @@ const COVER: Record<number, string> = {
   20: palette.grass,
   30: palette.grass,
   40: palette.farm,
-  50: palette.residential,
+  50: palette.paving,
   60: palette.sand,
   70: palette.snow,
   90: palette.wetland,
