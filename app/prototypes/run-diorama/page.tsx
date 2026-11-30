@@ -120,6 +120,9 @@ export default function RunDiorama() {
         scene={scene}
         show={setReelRun}
         waitFor={waitFor}
+        prefetch={(r) =>
+          void sceneFor(r, settings.padding).full.catch(() => {})
+        }
       />
       {tilesFailed && (
         <p className="mt-3 text-sm text-muted-foreground">
