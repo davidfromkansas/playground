@@ -30,7 +30,7 @@ def lovett_hall():
     three-storey Mediterranean-Byzantine block of pinkish-buff brick with
     marble trim, an arcade along the ground floor, a red tile roof, and the
     great triple-height Sallyport arch through its middle. Front faces −y."""
-    brick = mat("lh-brick", "#d2a585", 0.88)
+    brick = mat("lh-brick", "#c58a6c", 0.88)
     stone = mat("lh-stone", "#e8dfcf", 0.85)
     tile = mat("lh-tile", "#a6513a", 0.85)
     glass = mat("lh-glass", "#3c4549", 0.3, 0.2)
@@ -192,13 +192,13 @@ def rijksmuseum():
     gable(36, D - 9, 12, at=(0, 0, H + 8), material=slate, name="centre-roof")
     for s in (-1, 1):
         tx = s * 15
-        box(10, 10, 44, at=(tx, -D / 2 + 9, 0), material=brick, name="tower")
-        for z in (12, 24, 36):
-            box(10.6, 10.6, 0.8, at=(tx, -D / 2 + 9, z), material=stone, name="tower-band")
+        box(11, 11, 52, at=(tx, -D / 2 + 9, 0), material=brick, name="tower")
+        for z in (12, 24, 36, 48):
+            box(11.6, 11.6, 0.8, at=(tx, -D / 2 + 9, z), material=stone, name="tower-band")
         for f in (-1, 1):
-            box(2.2, 0.2, 6, at=(tx, -D / 2 + 9 + f * 5.05, 37), material=glass, name="tower-win")
-        pyramid(11, 11, 14, at=(tx, -D / 2 + 9, 44), material=slate, name="spire")
-        cyl(0.15, 3.0, at=(tx, -D / 2 + 9, 58), material=gold, seg=4)
+            box(2.2, 0.2, 7, at=(tx, -D / 2 + 9 + f * 5.55, 40), material=glass, name="tower-win")
+        pyramid(12, 12, 22, at=(tx, -D / 2 + 9, 52), material=slate, name="spire")
+        cyl(0.15, 3.0, at=(tx, -D / 2 + 9, 74), material=gold, seg=4)
 
 
 def magere_brug():
@@ -206,8 +206,8 @@ def magere_brug():
     double-leaf drawbridge in the middle, with tall white portal frames
     carrying the balance beams, between low brick arches. x runs east."""
     white = mat("mb-white", "#f1efe8", 0.6)
-    brick = mat("mb-brick", "#8e4c3b", 0.9)
-    stone = mat("mb-stone", "#b8b0a2", 0.88)
+    brick = mat("mb-brick", "#ece8de", 0.75)
+    stone = mat("mb-stone", "#dcd6ca", 0.85)
     road = mat("mb-road", "#6d625a", 0.9)
     lamp = mat("mb-lamp", "#f3e4b8", 0.4, glow=1.0)
     W, z = 7.4, 4.2
@@ -258,11 +258,11 @@ def royal_palace_amsterdam():
     sandstone block about 80 × 57 m and 33 m to the cornice, with a central
     projecting bay and sculpted pediment on each front, and an octagonal cupola
     rising to 51 m, topped by a cog-ship vane. The Dam front faces −y."""
-    stone = mat("rp-stone", "#c7b996", 0.85)
-    stone_dk = mat("rp-stone-dk", "#a3967a", 0.88)
+    stone = mat("rp-stone", "#cdb588", 0.85)
+    stone_dk = mat("rp-stone-dk", "#a8946c", 0.88)
     glass = mat("rp-glass", "#3a4246", 0.3, 0.2)
     copper = mat("rp-copper", "#6f8f83", 0.55, 0.3)
-    lead = mat("rp-lead", "#4a4f52", 0.7)
+    lead = mat("rp-lead", "#3c4654", 0.7)
     gold = mat("rp-gold", "#c9a14a", 0.4, 0.6)
     L, D, H = 80.0, 57.0, 33.0
     box(L, D, H, at=(0, 0, 0), material=stone, name="body")
@@ -292,17 +292,17 @@ def royal_palace_amsterdam():
                 a.data.materials.append(glass)
     # Roof behind the parapet and the cupola.
     frustum(L - 2, D - 2, L - 20, D - 30, 5, at=(0, 0, H), material=lead, name="roof")
-    prism(ngon(5.5, 8, rot=math.pi / 8), 6, z0=H + 5, material=stone, name="drum")
+    prism(ngon(6.5, 8, rot=math.pi / 8), 9, z0=H + 5, material=stone, name="drum")
     for k in range(8):
         a = k * math.pi / 4
-        box(0.3, 1.4, 3.6, at=(5.2 * math.cos(a), 5.2 * math.sin(a), H + 6), material=glass, rot=a, name="drum-win")
-    prism(ngon(6.0, 8, rot=math.pi / 8), 0.8, z0=H + 11, material=stone_dk, name="drum-cornice")
-    dome(5.4, at=(0, 0, H + 11.8), material=copper, squash=0.75, seg=8)
-    cyl(1.6, 2.8, at=(0, 0, H + 15.8), material=stone, seg=8, name="lantern")
-    dome(1.6, at=(0, 0, H + 18.6), material=copper, seg=8)
+        box(0.3, 1.6, 5.0, at=(6.2 * math.cos(a), 6.2 * math.sin(a), H + 7), material=glass, rot=a, name="drum-win")
+    prism(ngon(7.0, 8, rot=math.pi / 8), 0.8, z0=H + 14, material=stone_dk, name="drum-cornice")
+    dome(6.4, at=(0, 0, H + 14.8), material=copper, squash=0.75, seg=8)
+    cyl(2.0, 3.4, at=(0, 0, H + 19.4), material=stone, seg=8, name="lantern")
+    dome(2.0, at=(0, 0, H + 22.8), material=copper, seg=8)
     # The cog ship weathervane.
-    box(1.8, 0.2, 0.6, at=(0, 0, H + 20.0), material=gold, name="ship")
-    cyl(0.05, 1.2, at=(0, 0, H + 20.6), material=gold, seg=4)
+    box(1.8, 0.2, 0.6, at=(0, 0, H + 24.8), material=gold, name="ship")
+    cyl(0.05, 1.2, at=(0, 0, H + 25.4), material=gold, seg=4)
 
 
 # ---------------------------------------------------------------- Singapore, Shanghai
@@ -391,8 +391,8 @@ def stearns_wharf():
     shops and restaurants near its outer end. x runs from the shore out to sea."""
     deck = mat("sw-deck", "#8a7a66", 0.9)
     pile = mat("sw-pile", "#5d4e3f", 0.9)
-    wood = mat("sw-wood", "#a08c72", 0.9)
-    wood_dk = mat("sw-wood-dk", "#6f5c48", 0.9)
+    wood = mat("sw-wood", "#c8c5bc", 0.85)
+    wood_dk = mat("sw-wood-dk", "#8d8b85", 0.9)
     roof = mat("sw-roof", "#5b5550", 0.85)
     trim = mat("sw-trim", "#e8e2d4", 0.8)
     glass = mat("sw-glass", "#3a4347", 0.3, 0.2)
@@ -491,15 +491,26 @@ def marymoor_park():
         box(0.3, 0.3, 2.8, at=(-23 + k * 3.8, -10.4, 0.6), material=trim, name="porch-post")
     for x in (-20, -4):
         box(1.4, 1.4, 3.2, at=(x, 2, 11), material=mat("mm-stone", "#8f8a80", 0.9), name="chimney")
-    # The Willowmoor windmill: a tapering wooden tower with a vaned wheel.
+    # The Willowmoor windmill: a Dutch-style octagonal tower clad in brown
+    # shingles, with a rounded cap and four lattice sails facing +x.
     wx, wy = 26, 10
-    frustum(5, 5, 2.4, 2.4, 14, at=(wx, wy, 0), material=white, name="windmill-tower")
-    pyramid(3.2, 3.2, 2.0, at=(wx, wy, 14), material=roof, name="windmill-cap")
-    for k in range(12):
-        a = k * math.pi / 6
-        tube([(wx - 1.8, wy, 13.0), (wx - 1.8, wy + 4.2 * math.cos(a), 13.0 + 4.2 * math.sin(a))], 0.18, white, seg=3)
-    tube([(wx, wy, 13.0), (wx + 4.0, wy, 13.0)], 0.1, white, seg=3)
-    box(0.1, 1.8, 1.2, at=(wx + 4.0, wy, 12.4), material=white, name="tail")
+    mill = mat("mm-mill", "#9a5a38", 0.9)
+    cyl(3.0, 12, at=(wx, wy, 0), material=mill, seg=8, r2=2.1, name="windmill-tower")
+    cyl(2.4, 0.4, at=(wx, wy, 12), material=trim, seg=8, name="windmill-ring")
+    dome(2.3, at=(wx, wy, 12.4), material=mill, squash=0.9, seg=8)
+    hx, hz = wx + 2.6, 13.0
+    tube([(wx, wy, hz), (hx + 0.4, wy, hz)], 0.2, trim, seg=4, name="axle")
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        ca, sa = math.cos(a), math.sin(a)
+        tube([(hx, wy, hz), (hx, wy + 6.5 * ca, hz + 6.5 * sa)], 0.14, trim, seg=4, name="sail-spar")
+        # Lattice: two long rails and cross bars on one side of the spar.
+        px, pz = -sa, ca
+        for off in (0.35, 1.3):
+            tube([(hx, wy + 1.2 * ca + off * px, hz + 1.2 * sa + off * pz), (hx, wy + 6.4 * ca + off * px, hz + 6.4 * sa + off * pz)], 0.06, trim, seg=3)
+        for j in range(7):
+            r = 1.2 + j * 5.2 / 6
+            tube([(hx, wy + r * ca, hz + r * sa), (hx, wy + r * ca + 1.3 * px, hz + r * sa + 1.3 * pz)], 0.05, trim, seg=3)
     _trees([(x, y, 0.15) for x, y in ((-40, 20), (-30, 28), (0, 30), (40, -25), (-45, -25), (10, -30))], 18, leaf, r=5)
 
 
