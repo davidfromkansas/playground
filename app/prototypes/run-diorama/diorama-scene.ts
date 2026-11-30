@@ -4,6 +4,8 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
@@ -67,6 +69,9 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   /** How far the route tube is pulled in toward its centre line, in meters. */
   private routeShrink = { value: 0 };
+  /** 0 by day, 1 at night: how many windows are lit, and how bright. */
+  private glow = { value: 0 };
+  private bloom: UnrealBloomPass;
   private routeRadius = 0;
   private wall?: LightWall;
   private google?: GoogleCity;
@@ -134,6 +139,15 @@ export class DioramaScene {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.root);
+    // Soft studio reflections, so glass, water towers and cars pick up
+    // highlights instead of reading as flat paint.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(
+      new RoomEnvironment(),
+      0.04,
+    ).texture;
+    this.scene.environmentIntensity = 0.35;
+    pmrem.dispose();
 
     // Isometric view: equal angles to all three axes.
     this.camera.position.set(200, 163, 200);
@@ -189,6 +203,10 @@ export class DioramaScene {
       });
     };
     this.composer.addPass(this.ao);
+    // A soft bloom after dark, so lit windows, the route and headlights glow.
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0, 0.5, 0.82);
+    this.bloom.enabled = false;
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.frame = requestAnimationFrame(this.loop);
   }
@@ -243,6 +261,8 @@ export class DioramaScene {
       this.hemi.color.set(0xcfe4ff);
       this.water?.setSun(this.sun.position);
       this.water?.setWeather(null);
+      this.setGlow(0);
+      this.scene.environmentIntensity = 0.35;
       this.dirty = true;
       return;
     }
@@ -270,12 +290,21 @@ export class DioramaScene {
       .set(night ? 0x5a6a9a : 0xcfe4ff)
       .lerp(new THREE.Color(0xd8dde2), clouds * 0.7);
     if (night) this.renderer.toneMappingExposure = 0.8;
+    this.scene.environmentIntensity = night ? 0.1 : 0.35 * (1 - 0.4 * clouds);
+    // Windows light up from sunset through the night.
+    this.setGlow(1 - THREE.MathUtils.smoothstep(sky.elevation, -6, 4));
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
     this.water?.setSun(this.sun.position);
     this.water?.setWeather(sky.wind, sky.cloud);
     this.weather = new WeatherFx(sky);
     this.scene.add(this.weather.group);
     this.dirty = true;
+  }
+
+  private setGlow(v: number) {
+    this.glow.value = v;
+    this.bloom.strength = 0.7 * v;
+    this.bloom.enabled = v > 0.05;
   }
 
   /** Rebuilds the whole model for a run's cutout. */
@@ -658,11 +687,12 @@ export class DioramaScene {
       vertexColors: true,
       roughness: 0.8,
     });
-    material.customProgramCacheKey = () => "facade-v2";
+    material.customProgramCacheKey = () => "facade-v3";
     // Each building's facade is drawn here from its own numbers (window size,
     // shape, mullions, sills, bands, pillars, glass tint), one cell per bay
     // and floor, so no two buildings share a pattern.
     material.onBeforeCompile = (shader) => {
+      shader.uniforms.glow = this.glow;
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
@@ -686,6 +716,7 @@ vFuv = fuv; vFacA = facadeA; vFacB = facadeB; vGlass = glassColor;`,
 varying vec2 vFuv;
 varying vec4 vFacA, vFacB;
 varying vec3 vGlass;
+uniform float glow;
 float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
   vec2 d = min(c - lo, hi - c) / max(aa, vec2(1e-4));
   return clamp(min(d.x, d.y) + 0.5, 0.0, 1.0);
@@ -695,6 +726,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
           "#include <color_fragment>",
           /* glsl */ `#include <color_fragment>
   float glassAmt = 0.0;
+  vec3 roomLight = vec3(0.0);
   if (vFacA.x > 0.01) {
     vec3 wallC = diffuseColor.rgb;
     vec2 cellId = floor(vFuv);
@@ -742,7 +774,16 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     vec3 avg = mix(wallC * 0.95, vGlass, w * h * 0.75);
     diffuseColor.rgb = mix(col, avg, far);
     glassAmt = win * (1.0 - mull) * (1.0 - far);
+    // After dark some rooms are lit: warm or cool, each window its own.
+    float on = step(0.55, fract(rnd * 7.31)) * glow;
+    vec3 lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.85, 0.9, 1.0), step(0.8, fract(rnd * 3.7)));
+    roomLight = lamp * on * win * (1.0 - mull) * mix(1.0, 0.45, far) * (0.7 + 0.6 * rnd);
   }`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `#include <emissivemap_fragment>
+  totalEmissiveRadiance += roomLight * 1.6;`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
