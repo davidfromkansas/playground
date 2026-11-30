@@ -1,7 +1,5 @@
 import type { Run, Settings } from "./types";
 
-export const storageKey = "playground:run-diorama:v1";
-
 /**
  * Fallback run, shown until the signed-in runs load (or if none are set).
  * Real Strava runs come from /api/run-diorama/runs, never from the repo.
@@ -28,38 +26,6 @@ export const defaults: Settings = {
   spin: false,
   animate: true,
 };
-
-export const ranges = [
-  {
-    key: "padding",
-    label: "Surroundings",
-    unit: "%",
-    min: 4,
-    max: 80,
-    step: 2,
-  },
-  { key: "relief", label: "Hill height", unit: "×", min: 1, max: 6, step: 0.5 },
-] as const;
-
-export const toggles = [
-  { key: "buildings", label: "Buildings" },
-  { key: "trees", label: "Trees" },
-  { key: "animate", label: "Draw the run" },
-  { key: "spin", label: "Turntable" },
-] as const;
-
-export function isSettings(v: unknown): v is Settings {
-  if (!v || typeof v !== "object") return false;
-  const s = v as Settings;
-  return (
-    typeof s.run === "string" &&
-    ranges.every(
-      (r) =>
-        typeof s[r.key] === "number" && s[r.key] >= r.min && s[r.key] <= r.max,
-    ) &&
-    toggles.every((t) => typeof s[t.key] === "boolean")
-  );
-}
 
 /**
  * Model colours. WebGL and the map texture need literal colours, so they live

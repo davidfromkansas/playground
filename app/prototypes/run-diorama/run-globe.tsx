@@ -1,26 +1,43 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClayGlobe } from "./clay-globe";
 import { cityGroups, type CityGroup } from "./reel";
 import { decodePolyline } from "./geo";
+import { DioramaView } from "./diorama-view";
+import { StravaBar } from "./strava-bar";
+import { sceneFor } from "./scene-data";
+import { defaults } from "./data";
+import type { StravaState } from "./load-runs";
 import type { Run } from "./types";
 
 const name = (c: CityGroup) =>
   c.place.city || c.place.state || c.place.country || "Somewhere";
 
+const count = (n: number) => (n === 1 ? "1 run" : `${n} runs`);
+
 /**
- * A claymation Earth with a pin in every city David has run in. A city with
- * one run opens its diorama; a city with several opens a 3D gallery of them.
+ * The whole page: a full-screen claymation Earth with a pin in every place
+ * David has run. A place with one run opens its diorama; a place with
+ * several opens a 3D gallery of them first. The diorama opens over the
+ * globe in the same view, and Back (or Escape) returns to where you were.
  */
 export function RunGlobe({
   runs,
-  pick,
+  tilesKey,
+  dropTiles,
+  strava,
+  guest,
+  notice,
 }: {
   runs: Run[];
-  /** Opens a run's diorama. */
-  pick: (run: Run) => void;
+  /** undefined until known; null means use the map models. */
+  tilesKey: string | null | undefined;
+  dropTiles: () => void;
+  strava: StravaState;
+  guest: boolean;
+  notice: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const globe = useRef<ClayGlobe | null>(null);
@@ -32,8 +49,20 @@ export function RunGlobe({
     y: number;
   } | null>(null);
   const [gallery, setGallery] = useState<CityGroup | null>(null);
-  const pickRef = useRef(pick);
-  pickRef.current = pick;
+  const [open, setOpen] = useState<{ city: CityGroup; run: Run } | null>(null);
+  const choose = useRef((city: CityGroup) => {
+    if (city.runs.length === 1) setOpen({ city, run: city.runs[0] });
+    else setGallery(city);
+  });
+
+  useEffect(() => {
+    // The page is the globe: nothing behind it scrolls.
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = before;
+    };
+  }, []);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -44,27 +73,25 @@ export function RunGlobe({
       return;
     }
     globe.current = g;
-    const seen = new IntersectionObserver(
-      ([e]) => (g.active = e.isIntersecting),
-    );
-    seen.observe(el);
     const fit = () => g.resize(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
     g.load().catch((e) => console.warn("Run Diorama: globe map failed:", e));
     g.onHover = (city, x, y) => setHover(city ? { city, x, y } : null);
-    g.onPick = (city) => {
-      if (city.runs.length === 1) pickRef.current(city.runs[0]);
-      else setGallery(city);
-    };
+    g.onPick = (city) => choose.current(city);
     return () => {
       observer.disconnect();
-      seen.disconnect();
       g.dispose();
       globe.current = null;
     };
   }, []);
+
+  // The globe rests while a diorama covers it, leaving the GPU to that.
+  useEffect(() => {
+    if (globe.current) globe.current.active = !open;
+    if (open) setHover(null);
+  }, [open]);
 
   // Real runs only (the sample run has no place worth a pin).
   useEffect(() => {
@@ -73,7 +100,7 @@ export function RunGlobe({
     cityGroups(runs, (list, done, total) => {
       if (!live) return;
       setCities(list);
-      setNaming(done < total ? `Finding places… ${done} of ${total}` : "");
+      setNaming(done < total ? `Naming places… ${done} of ${total}` : "");
     }).then((list) => {
       if (!live) return;
       setCities(list);
@@ -86,65 +113,188 @@ export function RunGlobe({
 
   useEffect(() => globe.current?.setCities(cities), [cities]);
 
-  const total = cities.filter((c) => c.place.city).length;
+  const named = cities.filter((c) => c.place.city).length;
+  const ask = strava === "available" || strava === "error" || !!notice;
 
   return (
-    <section className="mb-8">
-      <div className="relative m-0 ml-[calc(50%-50vw)] w-screen max-w-none overflow-hidden border-y border-border bg-[radial-gradient(ellipse_at_50%_40%,#fbf3e6_0%,#efdcc4_70%,#e6cfb3_100%)] dark:bg-[radial-gradient(ellipse_at_50%_40%,#2b2f45_0%,#1b1e2e_75%)]">
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label={`Clay globe with a pin in each of the ${total} places you've run. Drag to turn it; select a pin to open that place.`}
-          className="block h-[min(78vh,72vw)] min-h-[340px] w-full touch-none cursor-grab active:cursor-grabbing"
+    <div className="fixed inset-0 z-50 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#fbf3e6_0%,#efdcc4_70%,#e6cfb3_100%)] dark:bg-[radial-gradient(ellipse_at_50%_40%,#2b2f45_0%,#1b1e2e_75%)]">
+      <h1 className="sr-only">Run Diorama</h1>
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={`Clay globe with a pin in each of the ${cities.length} places you've run. Drag to turn it; select a pin to open that place.`}
+        className="absolute inset-0 size-full touch-none cursor-grab active:cursor-grabbing"
+      />
+      <div className="pointer-events-none absolute left-4 top-4 sm:left-8 sm:top-6">
+        <p className="text-2xl font-semibold tracking-tight text-[#5a3b2a] dark:text-[#f3e6d3] sm:text-3xl">
+          {cities.length > 1
+            ? `${Math.max(named, cities.length)} places, ${runs.length} runs`
+            : "Your running world"}
+        </p>
+        <p className="text-sm text-[#7a5a44] dark:text-[#cbb9a5]">
+          {naming || "Pick a pin to open that place."}
+        </p>
+      </div>
+      {ask && (
+        <div className="absolute inset-x-4 bottom-4 mx-auto max-w-xl">
+          <StravaBar
+            strava={strava}
+            guest={guest}
+            run={runs[0]}
+            notice={notice}
+          />
+        </div>
+      )}
+      {hover && !open && (
+        <div
+          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[130%] rounded-full bg-white/95 px-3 py-1.5 text-sm font-medium text-[#3b2a20] shadow-md dark:bg-[#2b2f45] dark:text-[#f3e6d3]"
+          style={{ left: hover.x, top: hover.y }}
+        >
+          {name(hover.city)} · {count(hover.city.runs.length)}
+        </div>
+      )}
+      {/* Keyboard and screen-reader route to the same places. */}
+      <ul className="sr-only">
+        {cities.map((c) => (
+          <li key={`${c.lat},${c.lng}`}>
+            <button onClick={() => choose.current(c)}>
+              {name(c)}, {count(c.runs.length)}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {gallery && !open && (
+        <Gallery
+          city={gallery}
+          close={() => setGallery(null)}
+          pick={(r) => setOpen({ city: gallery, run: r })}
         />
-        <div className="pointer-events-none absolute left-4 top-4 sm:left-8 sm:top-6">
-          <p className="text-2xl font-semibold tracking-tight text-[#5a3b2a] dark:text-[#f3e6d3] sm:text-3xl">
-            {total
-              ? `${total} places, ${runs.length} runs`
-              : "Your running world"}
+      )}
+      {open && (
+        <Diorama
+          city={open.city}
+          run={open.run}
+          tilesKey={tilesKey}
+          dropTiles={dropTiles}
+          show={(run) => setOpen({ city: open.city, run })}
+          back={() => setOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * One run's diorama over the whole view, with Back to the globe (or the
+ * gallery it was picked from) and, in a place with several runs, previous
+ * and next.
+ */
+function Diorama({
+  city,
+  run,
+  tilesKey,
+  dropTiles,
+  show,
+  back,
+}: {
+  city: CityGroup;
+  run: Run;
+  tilesKey: string | null | undefined;
+  dropTiles: () => void;
+  show: (run: Run) => void;
+  back: () => void;
+}) {
+  const i = city.runs.findIndex((r) => r.id === run.id);
+  const prev = city.runs[i - 1],
+    next = city.runs[i + 1];
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") back();
+      if (e.key === "ArrowLeft" && prev) show(prev);
+      if (e.key === "ArrowRight" && next) show(next);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [back, show, prev, next]);
+  return (
+    <div
+      role="dialog"
+      aria-label={run.name}
+      className="absolute inset-0 z-30 bg-background"
+    >
+      <DioramaView
+        fill
+        run={run}
+        settings={{ ...defaults, run: run.id }}
+        tilesKey={tilesKey}
+        onTilesFailed={dropTiles}
+        onRevealed={() => {
+          // The next run in this place loads in the background, so stepping
+          // through opens it straight away.
+          if (next) void sceneFor(next, defaults.padding).full.catch(() => {});
+        }}
+      />
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-3 p-4 [&>*]:pointer-events-auto">
+        <Button
+          variant="secondary"
+          className="min-h-11 shrink-0"
+          onClick={back}
+          aria-label="Back to the globe"
+        >
+          <ArrowLeft />
+          <span className="hidden sm:inline">Globe</span>
+        </Button>
+        <div className="min-w-0 flex-1 rounded-lg bg-card/90 px-3 py-1.5 shadow-sm">
+          <p className="truncate text-sm font-semibold text-foreground">
+            {run.name}
           </p>
-          <p className="text-sm text-[#7a5a44] dark:text-[#cbb9a5]">
-            {naming || "Pick a pin to open that place."}
+          <p className="truncate text-xs text-muted-foreground">
+            {name(city)} ·{" "}
+            {new Date(run.date).toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}{" "}
+            · {run.distanceKm.toFixed(1)} km
+            {/^\d+$/.test(run.id) && (
+              <>
+                {" · "}
+                <a
+                  href={`https://www.strava.com/activities/${run.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-[#FC5200] underline underline-offset-2"
+                >
+                  View on Strava
+                </a>
+              </>
+            )}
           </p>
         </div>
-        {hover && (
-          <div
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[130%] rounded-full bg-white/95 px-3 py-1.5 text-sm font-medium text-[#3b2a20] shadow-md dark:bg-[#2b2f45] dark:text-[#f3e6d3]"
-            style={{ left: hover.x, top: hover.y }}
-          >
-            {name(hover.city)} ·{" "}
-            {hover.city.runs.length === 1
-              ? "1 run"
-              : `${hover.city.runs.length} runs`}
+        {city.runs.length > 1 && (
+          <div className="flex shrink-0 gap-2">
+            <Button
+              variant="secondary"
+              className="min-h-11 min-w-11"
+              disabled={!prev}
+              onClick={() => prev && show(prev)}
+              aria-label="Newer run here"
+            >
+              <ChevronLeft />
+            </Button>
+            <Button
+              variant="secondary"
+              className="min-h-11 min-w-11"
+              disabled={!next}
+              onClick={() => next && show(next)}
+              aria-label="Older run here"
+            >
+              <ChevronRight />
+            </Button>
           </div>
         )}
-        {/* Keyboard and screen-reader route to the same places. */}
-        <ul className="sr-only">
-          {cities.map((c) => (
-            <li key={`${c.lat},${c.lng}`}>
-              <button
-                onClick={() =>
-                  c.runs.length === 1 ? pick(c.runs[0]) : setGallery(c)
-                }
-              >
-                {name(c)},{" "}
-                {c.runs.length === 1 ? "1 run" : `${c.runs.length} runs`}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {gallery && (
-          <Gallery
-            city={gallery}
-            close={() => setGallery(null)}
-            pick={(r) => {
-              setGallery(null);
-              pick(r);
-            }}
-          />
-        )}
       </div>
-    </section>
+    </div>
   );
 }
 

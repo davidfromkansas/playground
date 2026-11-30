@@ -23,6 +23,7 @@ export function DioramaView({
   onTilesFailed,
   onScene,
   onRevealed,
+  fill = false,
 }: {
   run: Run;
   settings: Settings;
@@ -33,6 +34,8 @@ export function DioramaView({
   onScene?: (scene: DioramaScene | null) => void;
   /** The model for this run is shown and finished. */
   onRevealed?: (run: Run) => void;
+  /** Fills its (positioned) parent, with the notes laid over the bottom. */
+  fill?: boolean;
 }) {
   const sceneCb = useRef(onScene);
   sceneCb.current = onScene;
@@ -239,7 +242,11 @@ export function DioramaView({
       <figure
         data-thumbnail
         aria-busy={!revealed}
-        className="relative m-0 ml-[calc(50%-50vw)] aspect-square w-screen max-w-none overflow-hidden border-y border-border bg-muted sm:aspect-auto sm:h-[min(82vh,64vw)]"
+        className={
+          fill
+            ? "absolute inset-0 m-0 overflow-hidden bg-muted"
+            : "relative m-0 ml-[calc(50%-50vw)] aspect-square w-screen max-w-none overflow-hidden border-y border-border bg-muted sm:aspect-auto sm:h-[min(82vh,64vw)]"
+        }
       >
         {!webgl && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted-foreground">
@@ -275,33 +282,43 @@ export function DioramaView({
           </div>
         )}
       </figure>
-      {sky?.label && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {[
-            sky.time && `Started ${sky.time}`,
-            sky.label,
-            sky.temperature !== null && `${Math.round(sky.temperature)}°C`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-      {tilesKey && credits && (
-        <p className="mt-2 text-xs text-muted-foreground">Google · {credits}</p>
-      )}
-      {status.state === "partial" && (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
-          <span>{status.message}</span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="min-h-11"
-            onClick={retry}
-          >
-            <RefreshCw /> <span className="hidden sm:inline">Retry</span>
-          </Button>
-        </div>
-      )}
+      <div
+        className={
+          fill
+            ? "pointer-events-none absolute inset-x-0 bottom-0 space-y-2 p-4 [&>*]:pointer-events-auto"
+            : ""
+        }
+      >
+        {sky?.label && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {[
+              sky.time && `Started ${sky.time}`,
+              sky.label,
+              sky.temperature !== null && `${Math.round(sky.temperature)}°C`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
+        {tilesKey && credits && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Google · {credits}
+          </p>
+        )}
+        {status.state === "partial" && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
+            <span>{status.message}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={retry}
+            >
+              <RefreshCw /> <span className="hidden sm:inline">Retry</span>
+            </Button>
+          </div>
+        )}
+      </div>
     </>
   );
 }

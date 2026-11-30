@@ -311,13 +311,14 @@ export class ClayGlobe {
 }
 
 /** Latitude/longitude to a point on the ball (y up, lng 0 facing +z). */
+/** A point on the ball, matching how three.js wraps the map round a sphere. */
 function toVector(lat: number, lng: number, r: number) {
   const phi = THREE.MathUtils.degToRad(90 - lat),
-    theta = THREE.MathUtils.degToRad(lng + 90);
+    lam = THREE.MathUtils.degToRad(lng);
   return new THREE.Vector3(
-    -r * Math.sin(phi) * Math.cos(theta),
+    r * Math.sin(phi) * Math.cos(lam),
     r * Math.cos(phi),
-    r * Math.sin(phi) * Math.sin(theta),
+    -r * Math.sin(phi) * Math.sin(lam),
   );
 }
 

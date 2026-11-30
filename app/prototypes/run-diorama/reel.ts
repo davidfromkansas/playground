@@ -166,8 +166,20 @@ export async function cityGroups(
   >();
   const groups = [...cells.values()];
   let done = 0;
+  // Every area gets a pin straight away; names arrive one by one.
+  const pending = new Set(groups);
+  const unnamed: Place = {
+    city: "",
+    area: "",
+    state: "",
+    country: "",
+    code: "",
+  };
   const list = () =>
-    [...byCity.values()].map(({ place, members }) => ({
+    [
+      ...byCity.values(),
+      ...[...pending].map((members) => ({ place: unnamed, members })),
+    ].map(({ place, members }) => ({
       place,
       lat: members.reduce((a, g) => a + g.at[0], 0) / members.length,
       lng: members.reduce((a, g) => a + g.at[1], 0) / members.length,
@@ -179,6 +191,7 @@ export async function cityGroups(
   const named = (g: { run: Run; at: readonly [number, number] }[]) =>
     cache[pickOf(g).key] ? 0 : 1;
   groups.sort((a, b) => named(a) - named(b));
+  onProgress?.(list(), 0, groups.length);
   for (const group of groups) {
     // Looked up where the reel looks, so its saved names are reused.
     const { at } = pickOf(group);
@@ -190,6 +203,7 @@ export async function cityGroups(
     const have = byCity.get(k);
     if (have) have.members.push(...group);
     else byCity.set(k, { place, members: [...group] });
+    pending.delete(group);
     onProgress?.(list(), ++done, groups.length);
   }
   return list();

@@ -40,10 +40,10 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 
 ## Frontend / API
 
-- `page.tsx` owns `Settings` (run, surroundings %, hill height, layer toggles) and saves them to localStorage under `playground:run-diorama:v1`.
-- `DioramaView` creates the scene once, then rebuilds the model when the run, surroundings or hill height change (debounced 350 ms). Layer toggles, turntable and route drawing change visibility only.
+- The page is one immersive, full-screen view (fixed over the site header, page scroll locked): the clay globe. A pin opens its place: one run goes straight to its diorama, several open the Gallery first. The diorama opens over the globe in the same view, with Back (or Escape) to the globe or the gallery it came from, the run's name, place, date, distance and "View on Strava", and previous/next (buttons or arrow keys) through the runs in that place. There are no other controls: every diorama uses the defaults in `data.ts` (David's call, Nov 30).
+- `use-runs.ts` owns the run list, Google key and Strava state; `run-globe.tsx` owns which place and run are open.
+- `DioramaView` (with `fill`) fills the view; its weather, credits and retry notes sit over the bottom. It creates the scene once, then rebuilds the model when the run changes.
 - Drag to orbit, scroll or pinch to zoom toward the cursor. Panning is off so the model stays centred.
-- Desktop shows the control panel beside the diorama; at 720px and below it becomes a bottom sheet. Randomize picks a run and slider values; Reset restores defaults.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
 - `GET /api/run-diorama/landcover?s=&w=&n=&e=` (signed-in only) returns `{ n, data }`: an n×n grid (n ≤ 384, rows north to south, base64 bytes) of ESA WorldCover 2021 classes for the square. The route reads only the needed window of the 3°×3° cloud-optimised GeoTIFFs on public S3 with geotiff.js (they have no CORS, so the browser can't). Area limited to 0.3°×0.4°; 400 on bad input, 502 on read failure. `Cache-Control: private, max-age=86400`.
@@ -120,37 +120,27 @@ None at runtime.
 
 ## Key Dependencies
 
-three (WebGL, OrbitControls, DRACOLoader), mp4-muxer (reel video), world-atlas + topojson-client (globe land), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
+three (WebGL, OrbitControls, DRACOLoader), world-atlas + topojson-client (globe land), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
 
 ## Component Tree
 
-RunDiorama → RunGlobe (claymation Earth with a pin per city; Gallery ring of run cards), DioramaView (canvas + status overlays), ReelPlayer (the city reel), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
+RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaBar only when Strava needs connecting) → Gallery (ring of run cards) and Diorama (DioramaView filling the view, top bar with Back, run details and previous/next).
 
 ## Clay globe
 
-`run-globe.tsx` and `clay-globe.ts`: a claymation Earth above the diorama with a pin in every city David has run in (cities from `cityGroups` in `reel.ts`, the reel's grouping and cached Nominatim names, filled in progressively). The look follows how claymation is built and lit: Natural Earth land (world-atlas `land-110m`, drawn to an equirectangular mask, unwrapped across the date line and closed over the pole for Antarctica) is blurred so continents swell up like pressed-on clay; big fbm lumps squeeze the ball out of round; a bump map of fingerprint whorls and soft dents; colours in hand-mixed patches (greens, dry subtropics, ice caps, lighter shallows); a matte physical material with a wide, dim sheen and a little emissive "glow through the clay"; warm key, cool fill and rim light; clay cloud puffs. It turns in held steps 12 times a second (stop motion, "on twos") with a slight fingerprint boil; reduced motion stops both. Pins are hand-rolled clay balls on short stems, a little wonky. Hover shows the city and run count; a city with one run opens its diorama, several open the Gallery: a CSS 3D ring of up to 36 clay cards (route as a clay snake, name, date, distance; drag, scroll, arrow keys, Enter, Escape; Newer/Older for more). The globe stops drawing when scrolled off screen. Screen readers get a list of the places as buttons.
+`run-globe.tsx` and `clay-globe.ts`: a full-screen claymation Earth with a pin in every place David has run (from `cityGroups` in `reel.ts`: runs grouped on a 0.1° grid; every group gets a pin at once, and groups merge as Nominatim names them, one a second, cached in localStorage). Pins sit where three.js's sphere puts that latitude and longitude on the map texture (`toVector`; it was 90° of longitude off before Nov 30, which put pins in the ocean). The look follows how claymation is built and lit: Natural Earth land (world-atlas `land-110m`, drawn to an equirectangular mask, unwrapped across the date line and closed over the pole for Antarctica) is blurred so continents swell up like pressed-on clay; big fbm lumps squeeze the ball out of round; a bump map of fingerprint whorls and soft dents; colours in hand-mixed patches (greens, dry subtropics, ice caps, lighter shallows); a matte physical material with a wide, dim sheen and a little emissive "glow through the clay"; warm key, cool fill and rim light; clay cloud puffs. It turns in held steps 12 times a second (stop motion, "on twos") with a slight fingerprint boil; reduced motion stops both. Pins are hand-rolled clay balls on short stems, a little wonky. Hover shows the city and run count; a city with one run opens its diorama, several open the Gallery: a CSS 3D ring of up to 36 clay cards (route as a clay snake, name, date, distance; drag, scroll, arrow keys, Enter, Escape; Newer/Older for more). The globe stops drawing while a diorama covers it. Screen readers get a list of the places as buttons.
 
 ## Loading speed
 
-Target: a diorama in under 5 seconds. The square fits the run's longest side plus 8% each way (the old 30% built about 2.5 times the area). The page starts from the run list saved in IndexedDB on the last visit (`savedConfig`) rather than waiting about 5 s for Strava; the fresh list replaces it, reusing unchanged run objects so the diorama doesn't restart. Google's scan starts with the bare-ground build and the same `GoogleCity` is kept for the full build of that square, so it loads alongside the map data. The tile library advances its queues once per animation frame, which crawled on busy or throttled pages, so the probe drives `update()` and the queues on a 30 ms timer until its capture is done; queues are widened (64 downloads per origin, 12 parses) and the tile cache raised to 0.9 GB so a dense square isn't refused. A capture is taken only once loading has fully settled (checked again just before capturing), and the city is shown once a capture measures most buildings. Mapped bridge towers (slow Overpass) get 1.5 s; if later, the model shows without them and is rebuilt when they arrive (`SceneJob.later`). After a reveal, the next, previous and second-next runs' map data load in the background. A saved scene is built once (not as base and full). Timings are logged to the console ("ground ready", "map data ready", "shown after").
+Target: a diorama in under 5 seconds. The square fits the run's longest side plus 8% each way (the old 30% built about 2.5 times the area). The page starts from the run list saved in IndexedDB on the last visit (`savedConfig`) rather than waiting about 5 s for Strava; the fresh list replaces it, reusing unchanged run objects so the diorama doesn't restart. Google's scan starts with the bare-ground build and the same `GoogleCity` is kept for the full build of that square, so it loads alongside the map data. The tile library advances its queues once per animation frame, which crawled on busy or throttled pages, so the probe drives `update()` and the queues on a 30 ms timer until its capture is done; queues are widened (64 downloads per origin, 12 parses) and the tile cache raised to 0.9 GB so a dense square isn't refused. A capture is taken only once loading has fully settled (checked again just before capturing), and the city is shown once a capture measures most buildings. Mapped bridge towers (slow Overpass) get 1.5 s; if later, the model shows without them and is rebuilt when they arrive (`SceneJob.later`). After a reveal, the next run in that place loads its map data in the background. A saved scene is built once (not as base and full). Timings are logged to the console ("ground ready", "map data ready", "shown after").
 
 ## Phones
 
-Mobile browsers (iOS Safari most of all) close a tab that holds too much image or GPU memory. `device.ts` flags phones and small-memory devices (`lowMemory`), and those get: a 2048 map instead of 4096, a 0.15–0.25 GB scan cache instead of 0.6–0.9 GB, 1.5× pixel ratio, a lower-poly globe, and only the next run prefetched. Painted map canvases are shrunk to 1×1 once uploaded to the GPU (`freeAfterUpload`), the in-memory scene cache keeps only recent runs (3 on phones, 10 elsewhere), and the diorama stops drawing while scrolled off screen, as the globe already did.
-
-## City reel
-
-"Play city reel" (`reel-player.tsx`, `reel.ts`) opens a full-screen 16:9 player and records it as a 1080p, 30 fps MP4 ("Download video" when it ends). Frames are encoded with WebCodecs (`VideoEncoder`, H.264 at 5 Mbps) and muxed with mp4-muxer, each with its own timestamp, so loading pauses between cities never reach the video; frames are written to keep pace with the scene's clock. The next city's map data loads while the current one plays.
-
-- **Cities**: runs are grouped by the centre of their track on a 0.1° grid; each group's run nearest 8 km is named with OpenStreetMap's Nominatim reverse geocoder (one request a second, per its usage policy; answers kept in localStorage), and groups with the same city merge (a town is used rather than its county; `?reel=Kyoto,Amsterdam` plays just those cities). The wall of light and the start and finish flags are hidden while filming. Cities play in the order they were first run.
-- **Each city** (15.5 s): the diorama loads behind the player (recording pauses), then the camera follows the white ball along the route close up and a little lower than usual (9 s), pulls back to the whole diorama (3.5 s) and drifts (3 s). The scene's `filmShot(progress, pull, azimuth)` places the camera; controls and weather are off while filming.
-- **Most striking corner** (`bestAzimuth`): of 16 headings, the one that puts tall buildings (weighted by height² × footprint) at the back so they read as a skyline, water in the foreground, and the sun at three-quarters to the side of the camera.
-- **Titles**: the city's name large and centred as the scene opens and again over the wide view, a lower-left lockup in between, with the neighbourhood, month and distance in Inter. Each city has its own typeface and mark from Google Fonts (New York subway bullet, Amsterdam's three crosses, Kyoto in Shippori Mincho with 京都, Hong Kong neon with 香港, Miami in Monoton, Texas in Rye, Yosemite park-sign caps, and so on; Fraunces italic elsewhere).
-- Frames are copied from the WebGL canvas right after each render (`onFrame`), so no preserved drawing buffer is needed.
+Mobile browsers (iOS Safari most of all) close a tab that holds too much image or GPU memory. `device.ts` flags phones and small-memory devices (`lowMemory`), and those get: a 2048 map instead of 4096, a 0.15–0.25 GB scan cache instead of 0.6–0.9 GB, 1.5× pixel ratio, a lower-poly globe, and only the next run prefetched. Painted map canvases are shrunk to 1×1 once uploaded to the GPU (`freeAfterUpload`), the in-memory scene cache keeps only recent runs (3 on phones, 10 elsewhere), and the diorama stops drawing while off screen.
 
 ## Live Strava runs
 
-`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The page then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
+`/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The globe then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
 
 ### Other people (Login with Strava)
 
@@ -173,15 +163,14 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - A run without GPS points shows an error with Try again.
 - No WebGL: a text message replaces the canvas.
 - If the run list can't load, the sample run stays.
-- Malformed or unknown saved settings fall back to defaults; storage failures keep settings in memory.
 
 ## File Structure
 
-- `page.tsx` — state, persistence and loading the run list.
+- `page.tsx` — renders the globe; `use-runs.ts` — the run list (saved copy first, then Strava), Google key and Strava state.
 - `load-runs.ts`, `run-schema.ts` — fetch and validate runs from the API route.
 - `app/api/run-diorama/runs/route.ts` — serves runs from the environment variable.
 - `types.ts` — runs, settings, geometry and scene data types.
-- `data.ts` — sample run, defaults, control schema, model palette.
+- `data.ts` — sample run, defaults, model palette.
 - `geo.ts` — polyline codec, square framing, projection, ring clipping, hashing.
 - `elevation.ts` — Terrarium tile loading and height sampling.
 - `overture.ts` — Overture PMTiles reading, tile clipping and tag mapping.
@@ -189,7 +178,7 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `landcover.ts`, `app/api/run-diorama/landcover/route.ts` — WorldCover grid for the square.
 - `sky.ts` — sun position and run-hour weather; `weather-fx.ts` — clouds, rain and snow.
 - `scene-data.ts` — loads and caches SceneData per run and size.
-- `reel.ts`, `reel-player.tsx` — the city reel: picking and naming cities, title typography, camera timeline and recording.
+- `reel.ts` — groups runs into named places (`cityGroups`); also holds the camera and title code from the retired city reel.
 - `scene-cache.ts` — keeps finished map data in IndexedDB (30 days, versioned) and Google's scan measurements in memory for the visit.
 - `tunnels.ts` — tunnel portals.
 - `map-texture.ts` — paints the top-down map texture and the tree mask.
@@ -202,5 +191,6 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `strava-bar.tsx` — Strava connect button, "View on Strava" link and sign-out.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.
 - `light-wall.ts` — the glowing curtain of light rising from the route (the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).
-- `diorama-view.tsx`, `diorama-controls.tsx`, `run-carousel.tsx` — UI.
+- `run-globe.tsx`, `clay-globe.ts` — the full-screen globe, gallery and diorama view; `diorama-view.tsx` — the diorama canvas and its notes; `run-carousel.tsx` — `routePath` for the loader.
+- `device.ts` — phone detection and freeing canvases after upload.
 - `metadata.json` — gallery entry.
