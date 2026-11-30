@@ -354,11 +354,21 @@ export class DioramaScene {
       this.toy = { features, y };
       // Bridges first: they resample their roads and set deck heights,
       // which the traffic then drives on.
-      this.bridges = new Bridges(features.roads, y, f.size);
+      const wet = waterMask(f, features);
+      const wetPx = wet
+        ?.getContext("2d")!
+        .getImageData(0, 0, wet.width, wet.height).data;
+      const isWater = (x: number, z: number) => {
+        if (!wet || !wetPx) return false;
+        const i = Math.floor(((x + f.size / 2) / f.size) * wet.width),
+          j = Math.floor(((z + f.size / 2) / f.size) * wet.height);
+        if (i < 0 || j < 0 || i >= wet.width || j >= wet.height) return false;
+        return wetPx[(j * wet.width + i) * 4] > 128;
+      };
+      this.bridges = new Bridges(features.roads, y, f.size, isWater);
       this.root.add(this.bridges.group);
       this.traffic = new Traffic(features.roads, y, f.size);
       this.root.add(this.traffic.mesh);
-      const wet = waterMask(f, features);
       if (wet) {
         this.water = new LiveWater(f, wet, y);
         this.water.setSun(this.sun.position);

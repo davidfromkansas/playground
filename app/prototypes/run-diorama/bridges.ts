@@ -26,8 +26,9 @@ type Tower = {
   top: number;
   base: number;
   color: string;
-  /** Columns on a grid square to the bridge: offsets along and across, top. */
-  cols: { a: number; b: number; h: number }[];
+  /** Body size along the bridge, and its extent across (from the centre). */
+  along: number;
+  across: [number, number];
 };
 /** A suspension span: main cables between two towers of one bridge. */
 type Hang = {
@@ -92,6 +93,8 @@ export class Bridges {
     roads: Road[],
     private y: (x: number, z: number) => number,
     private size: number,
+    /** Whether a point is open water (piers there need a reason to exist). */
+    private water: (x: number, z: number) => boolean = () => false,
   ) {
     const ends = new Map<string, number>();
     const endCount = new Map<number, number>();
@@ -477,25 +480,33 @@ export class Bridges {
     const hs = group.map((g) => g.h).sort((a, b) => a - b);
     const top = hs[Math.floor(hs.length * 0.9)];
     if (top - deck < 15 || top - deck > 160) return null;
-    // Columns square to the bridge, each as tall as the scan there (the top
-    // levelled off, so the tower reads as one clean block).
-    const cols = new Map<string, { a: number; b: number; h: number }>();
+    // The tower's body: where the scan stands at least halfway up it.
     const r = [0, 0, 0];
-    let rn = 0;
+    let rn = 0,
+      a0 = Infinity,
+      a1 = -Infinity,
+      b0 = Infinity,
+      b1 = -Infinity;
     for (const g of group) {
-      const a = Math.round(((g.x - x) * d[0] + (g.z - z) * d[1]) / 3) * 3,
-        b = Math.round((-(g.x - x) * d[1] + (g.z - z) * d[0]) / 3) * 3;
-      const h = g.h > deck + 0.75 * (top - deck) ? top : Math.min(top, g.h);
-      const key = `${a},${b}`;
-      const old = cols.get(key);
-      if (!old || h > old.h) cols.set(key, { a, b, h });
-      if (g.h > deck + 0.5 * (top - deck)) {
-        r[0] += g.c[0];
-        r[1] += g.c[1];
-        r[2] += g.c[2];
-        rn++;
-      }
+      if (g.h <= deck + 0.5 * (top - deck)) continue;
+      const a = (g.x - x) * d[0] + (g.z - z) * d[1],
+        b = -(g.x - x) * d[1] + (g.z - z) * d[0];
+      a0 = Math.min(a0, a - 1.5);
+      a1 = Math.max(a1, a + 1.5);
+      b0 = Math.min(b0, b - 1.5);
+      b1 = Math.max(b1, b + 1.5);
+      r[0] += g.c[0];
+      r[1] += g.c[1];
+      r[2] += g.c[2];
+      rn++;
     }
+    if (!rn) return null;
+    // Centre on the body; keep it a tower's proportions along the bridge.
+    const am = (a0 + a1) / 2,
+      bm = (b0 + b1) / 2;
+    const along = Math.min(30, Math.max(6, a1 - a0));
+    x += d[0] * am - d[1] * bm;
+    z += d[1] * am + d[0] * bm;
     const c = new THREE.Color().setRGB(
       r[0] / (rn || 1),
       r[1] / (rn || 1),
@@ -504,10 +515,11 @@ export class Bridges {
     );
     const hsl = { h: 0, s: 0, l: 0 };
     c.getHSL(hsl, THREE.SRGBColorSpace);
+    // The scan's colours are shaded; lift them toward the stone or paint.
     c.setHSL(
       hsl.h,
-      Math.min(0.45, hsl.s * 1.3),
-      Math.min(0.78, Math.max(0.42, hsl.l + 0.08)),
+      Math.min(0.35, hsl.s * 1.2),
+      Math.min(0.8, Math.max(0.58, hsl.l + 0.18)),
       THREE.SRGBColorSpace,
     );
     return {
@@ -519,7 +531,8 @@ export class Bridges {
       top,
       base: Math.min(ground, deck) - 1,
       color: "#" + c.getHexString(),
-      cols: [...cols.values()],
+      along,
+      across: [b0 - bm, b1 - bm],
     };
   }
 
@@ -544,9 +557,9 @@ export class Bridges {
         let lo = Infinity,
           hi = -Infinity;
         for (const T of [A, B])
-          for (const col of T.cols) {
-            const wx = T.x + T.d[0] * col.a - T.d[1] * col.b,
-              wz = T.z + T.d[1] * col.a + T.d[0] * col.b;
+          for (const b of T.across) {
+            const wx = T.x - T.d[1] * b,
+              wz = T.z + T.d[0] * b;
             const s = (wx - A.x) * n[0] + (wz - A.z) * n[1];
             lo = Math.min(lo, s);
             hi = Math.max(hi, s);
@@ -580,6 +593,30 @@ export class Bridges {
         break;
       }
     }
+  }
+
+  /** Where the tower's own bridge decks pass through it, across its axis. */
+  private lanesThrough(T: Tower): [number, number][] {
+    const spans: [number, number][] = [];
+    for (const { road, ids } of this.spans) {
+      if (this.nodes[ids[0]].comp !== T.comp) continue;
+      const half = deckHalf(road) + 1;
+      for (const [px, pz] of road.line) {
+        const a = (px - T.x) * T.d[0] + (pz - T.z) * T.d[1],
+          b = -(px - T.x) * T.d[1] + (pz - T.z) * T.d[0];
+        if (Math.abs(a) > T.along / 2 + STEP) continue;
+        if (b + half < T.across[0] - 6 || b - half > T.across[1] + 6) continue;
+        spans.push([b - half, b + half]);
+      }
+    }
+    spans.sort((p, q) => p[0] - q[0]);
+    const out: [number, number][] = [];
+    for (const sp of spans) {
+      const last = out[out.length - 1];
+      if (last && sp[0] <= last[1] + 1) last[1] = Math.max(last[1], sp[1]);
+      else out.push([...sp]);
+    }
+    return out;
   }
 
   private nearDeck(comp: number, [x, z]: Point, r: number) {
@@ -684,6 +721,9 @@ export class Bridges {
               return true;
       return false;
     };
+    const spanned = new Set(
+      this.towers.filter((t) => t.top - t.deck >= 25).map((t) => t.comp),
+    );
     for (const [si, span] of this.spans.entries()) {
       const { road } = span;
       const comp = this.nodes[span.ids[0]].comp;
@@ -754,7 +794,10 @@ export class Bridges {
         // Piers hold up the deck, except where cables carry it.
         sincePier += STEP;
         const g = this.ground(L[i]);
-        const hung = this.hung(comp, L[i]);
+        // A tall-towered bridge spans its water on cables alone.
+        const hung =
+          this.hung(comp, L[i]) ||
+          (spanned.has(comp) && this.water(L[i][0], L[i][1]));
         if (!hung && sincePier >= 48 && h0 - g > 5) {
           sincePier = 0;
           const pier = new THREE.BoxGeometry(3, h0 - g + 2, w * 0.6);
@@ -767,21 +810,42 @@ export class Bridges {
       }
     }
 
-    // Towers, in the scan's shape and colour.
+    // Towers in the scan's footprint and colour: solid legs, with an
+    // opening where each deck passes through and a solid top above it.
     for (const T of this.towers) {
-      const yaw = Math.atan2(-T.d[1], T.d[0]);
-      const parts = T.cols.map((col) => {
-        const h = Math.max(1, col.h - T.base);
-        return new THREE.BoxGeometry(3.05, h, 3.05).translate(
-          col.a,
-          h / 2,
-          col.b,
+      const openings = this.lanesThrough(T);
+      let [lo, hi] = T.across;
+      for (const [o0, o1] of openings) {
+        lo = Math.min(lo, o0 - 3);
+        hi = Math.max(hi, o1 + 3);
+      }
+      const rise = T.top - T.deck;
+      const archTop = T.deck + Math.max(6, Math.min(28, rise * 0.55));
+      const parts: THREE.BufferGeometry[] = [];
+      const box = (b0: number, b1: number, y0: number, y1: number) => {
+        if (b1 - b0 < 0.5 || y1 - y0 < 0.5) return;
+        parts.push(
+          new THREE.BoxGeometry(T.along, y1 - y0, b1 - b0).translate(
+            0,
+            (y0 + y1) / 2,
+            (b0 + b1) / 2,
+          ),
         );
-      });
+      };
+      let at = lo;
+      for (const [o0, o1] of openings) {
+        box(at, o0, T.base, T.top);
+        box(o0, o1, T.base, T.deck - 1.8);
+        box(o0, o1, archTop, T.top);
+        at = o1;
+      }
+      box(at, hi, T.base, T.top);
+      // A cap a little wider than the body.
+      box(lo - 0.6, hi + 0.6, T.top, T.top + 1.2);
       const g = mergeGeometries(parts)!;
       parts.forEach((p) => p.dispose());
-      g.rotateY(yaw);
-      g.translate(T.x, T.base, T.z);
+      g.rotateY(Math.atan2(-T.d[1], T.d[0]));
+      g.translate(T.x, 0, T.z);
       towerParts.push(paint(g, T.color));
     }
     // Suspension: two main cables draped over the towers, hangers to the deck.
