@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DioramaScene } from "./diorama-scene";
@@ -23,7 +23,7 @@ export function DioramaView({
   onTilesFailed,
   onScene,
   onRevealed,
-  fill = false,
+  caption,
 }: {
   run: Run;
   settings: Settings;
@@ -34,8 +34,8 @@ export function DioramaView({
   onScene?: (scene: DioramaScene | null) => void;
   /** The model for this run is shown and finished. */
   onRevealed?: (run: Run) => void;
-  /** Fills its (positioned) parent, with the notes laid over the bottom. */
-  fill?: boolean;
+  /** Shown in the footer under the model, which it never covers. */
+  caption?: ReactNode;
 }) {
   const sceneCb = useRef(onScene);
   sceneCb.current = onScene;
@@ -237,16 +237,26 @@ export function DioramaView({
     setAttempt((a) => a + 1);
   }
 
+  // Weather at the start and Google's required credit, under the caption.
+  const meta = [
+    sky?.label &&
+      [
+        sky.time && `Started ${sky.time}`,
+        sky.label,
+        sky.temperature !== null && `${Math.round(sky.temperature)}°C`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    tilesKey && credits && `Google · ${credits}`,
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
   return (
-    <>
+    <div className="flex h-full flex-col">
       <figure
         data-thumbnail
         aria-busy={!revealed}
-        className={
-          fill
-            ? "absolute inset-0 m-0 overflow-hidden bg-muted"
-            : "relative m-0 ml-[calc(50%-50vw)] aspect-square w-screen max-w-none overflow-hidden border-y border-border bg-muted sm:aspect-auto sm:h-[min(82vh,64vw)]"
-        }
+        className="relative m-0 min-h-0 flex-1 overflow-hidden bg-muted"
       >
         {!webgl && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted-foreground">
@@ -282,43 +292,25 @@ export function DioramaView({
           </div>
         )}
       </figure>
-      <div
-        className={
-          fill
-            ? "pointer-events-none absolute inset-x-0 bottom-0 space-y-2 p-4 [&>*]:pointer-events-auto"
-            : ""
-        }
-      >
-        {sky?.label && (
-          <p className="mt-2 text-sm text-muted-foreground">
-            {[
-              sky.time && `Started ${sky.time}`,
-              sky.label,
-              sky.temperature !== null && `${Math.round(sky.temperature)}°C`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
-        {tilesKey && credits && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Google · {credits}
-          </p>
-        )}
-        {status.state === "partial" && (
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-card px-3 py-2 text-sm text-muted-foreground border border-border">
-            <span>{status.message}</span>
-            <Button
-              size="sm"
-              variant="outline"
-              className="min-h-11"
-              onClick={retry}
-            >
-              <RefreshCw /> <span className="hidden sm:inline">Retry</span>
-            </Button>
-          </div>
-        )}
-      </div>
-    </>
+      <footer className="shrink-0 border-t border-border bg-card px-4 py-3 sm:px-6 sm:py-4">
+        <div className="mx-auto w-full max-w-4xl">
+          {status.state === "partial" && (
+            <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted px-3 py-1.5 text-sm text-muted-foreground">
+              <span>{status.message}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-11"
+                onClick={retry}
+              >
+                <RefreshCw /> <span className="hidden sm:inline">Retry</span>
+              </Button>
+            </div>
+          )}
+          {caption}
+          {meta && <p className="mt-2 text-xs text-muted-foreground">{meta}</p>}
+        </div>
+      </footer>
+    </div>
   );
 }

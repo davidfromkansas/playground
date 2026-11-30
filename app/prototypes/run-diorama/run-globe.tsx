@@ -210,8 +210,8 @@ function Diorama({
       className="absolute inset-0 z-30 bg-background"
     >
       <DioramaView
-        fill
         run={run}
+        caption={<RunCard run={run} place={city.place} />}
         settings={{ ...defaults, run: run.id }}
         tilesKey={tilesKey}
         onTilesFailed={dropTiles}
@@ -221,7 +221,7 @@ function Diorama({
           if (next) void sceneFor(next, defaults.padding).full.catch(() => {});
         }}
       />
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col gap-3 p-4 [&_button]:pointer-events-auto [&>div:last-child]:pointer-events-auto">
+      <div className="pointer-events-none absolute inset-x-0 top-0 p-4 [&_button]:pointer-events-auto">
         <div className="flex items-center justify-between gap-3">
           <Button
             variant="secondary"
@@ -258,7 +258,6 @@ function Diorama({
             </div>
           )}
         </div>
-        <RunCard run={run} place={city.place} />
       </div>
     </div>
   );

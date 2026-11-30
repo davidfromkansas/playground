@@ -42,7 +42,7 @@ Turns a run into a 3D isometric diorama: a square cutout of the real world aroun
 
 - The page is one immersive, full-screen view (fixed over the site header, page scroll locked): the clay globe. A pin opens its place: one run goes straight to its diorama, several open the Gallery first. The diorama opens over the globe in the same view, with Back (or Escape) to the globe or the gallery it came from, a card headed by the place ("City, Country") with the run's name, day and start time, then its figures (distance, moving time, pace, elapsed time when stops added over a minute, climb, average heart rate; only those Strava has) and "View on Strava" (`run-card.tsx`, `run-stats.ts`), and previous/next (buttons or arrow keys) through the runs in that place. There are no other controls: every diorama uses the defaults in `data.ts` (David's call, Nov 30).
 - `use-runs.ts` owns the run list, Google key and Strava state; `run-globe.tsx` owns which place and run are open.
-- `DioramaView` (with `fill`) fills the view; its weather, credits and retry notes sit over the bottom. It creates the scene once, then rebuilds the model when the run changes.
+- `DioramaView` fills the view as a column: the model on top, and a footer below it (never over it) holding the run card (`caption`), any retry notice, and one line with the start weather and Google's credit. It creates the scene once, then rebuilds the model when the run changes.
 - Drag to orbit, scroll or pinch to zoom toward the cursor. Panning is off so the model stays centred.
 - Under `prefers-reduced-motion` the route is shown whole, the turntable is off and frames render only when the view changes.
 - `GET /api/run-diorama/runs` returns `{ runs: Run[] }` from the `RUN_DIORAMA_RUNS` Vercel environment variable (JSON array of `{ id, name, date, distanceKm, polyline }`), validated with zod. It requires the playground session cookie in production and sends `Cache-Control: private, no-store`. An unset variable returns `{ runs: [] }`; malformed JSON returns 500. GPS tracks never go in the repository, which is public.
@@ -124,7 +124,7 @@ three (WebGL, OrbitControls, DRACOLoader), world-atlas + topojson-client (globe 
 
 ## Component Tree
 
-RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaCorner: a small official Connect with Strava button, lower right, only while this browser isn't connected) → Gallery (ring of run cards) and Diorama (DioramaView filling the view, top bar with Back, run details and previous/next).
+RunDiorama (useRuns) → RunGlobe (full-screen claymation Earth with a pin per place; StravaCorner: a small official Connect with Strava button, lower right, only while this browser isn't connected) → Gallery (ring of run cards) and Diorama (DioramaView: model above, footer with RunCard below; Back and previous/next in the top corners).
 
 ## Clay globe
 

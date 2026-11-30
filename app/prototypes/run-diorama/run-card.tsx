@@ -6,35 +6,37 @@ import type { Run } from "./types";
 export function RunCard({ run, place }: { run: Run; place: Place }) {
   const stats = runStats(run);
   return (
-    <div className="w-full max-w-sm rounded-xl border border-border bg-card/95 p-3 shadow-sm sm:p-4">
-      <h2 className="text-lg font-semibold tracking-tight sm:text-xl text-foreground">
-        {placeTitle(place)}
-      </h2>
+    <div>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+          {placeTitle(place)}
+        </h2>
+        {/^\d+$/.test(run.id) && (
+          <a
+            href={`https://www.strava.com/activities/${run.id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 text-xs font-semibold text-[#FC5200] underline underline-offset-2 sm:text-sm"
+          >
+            View on Strava
+          </a>
+        )}
+      </div>
       <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">
         {run.name} · {when(run)}
       </p>
-      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 sm:mt-3 sm:gap-x-4 sm:gap-y-2">
+      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 sm:mt-3 sm:grid-cols-6 sm:gap-x-4">
         {stats.map((s) => (
           <div key={s.label} className="min-w-0">
             <dt className="text-[11px] text-muted-foreground sm:text-xs">
               {s.label}
             </dt>
-            <dd className="truncate text-sm font-semibold sm:text-base tabular-nums text-foreground">
+            <dd className="truncate text-sm font-semibold tabular-nums text-foreground sm:text-base">
               {s.value}
             </dd>
           </div>
         ))}
       </dl>
-      {/^\d+$/.test(run.id) && (
-        <a
-          href={`https://www.strava.com/activities/${run.id}`}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2 inline-block text-xs font-semibold sm:mt-3 sm:text-sm text-[#FC5200] underline underline-offset-2"
-        >
-          View on Strava
-        </a>
-      )}
     </div>
   );
 }
