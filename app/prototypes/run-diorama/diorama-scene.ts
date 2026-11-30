@@ -69,6 +69,14 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   /** How far the route tube is pulled in toward its centre line, in meters. */
   private routeShrink = { value: 0 };
+  /** Reel mode: the reel steers the camera and the route, not the viewer. */
+  private film?: { progress: number };
+  /** Side of the current square in meters. */
+  private frameSize = 0;
+  /** Called before each reel frame, to place the camera. */
+  onBeforeFrame?: (now: number) => void;
+  /** Called right after each frame is drawn (the reel records from here). */
+  onFrame?: () => void;
   /** 0 by day, 1 at night: how many windows are lit, and how bright. */
   private glow = { value: 0 };
   private bloom: UnrealBloomPass;
@@ -318,6 +326,7 @@ export class DioramaScene {
     this.clear();
     this.settled = false;
     const { frame: f, terrain: t, features } = data;
+    this.frameSize = f.size;
     const half = f.size / 2;
     const y = (x: number, z: number) => (heightAt(t, f, x, z) - t.min) * relief;
     const thickness = f.size * 0.07;
@@ -1097,7 +1106,8 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
 
   private loop = (now: number) => {
     this.frame = requestAnimationFrame(this.loop);
-    this.controls.update();
+    if (this.film) this.onBeforeFrame?.(now);
+    else this.controls.update();
     this.google?.update();
     if (this.water && !this.reduced) {
       this.water.update(now);
@@ -1111,12 +1121,14 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.weather.update(now);
       this.dirty = true;
     }
-    const animating = this.opts.animate && !this.reduced && !!this.tube;
+    const animating =
+      !!this.film || (this.opts.animate && !this.reduced && !!this.tube);
     if (this.tube && this.curve && this.runner) {
       const total = this.tube.geometry.index!.count;
       let t = 1;
       // rAF timestamps can trail performance.now(), so clamp below zero too.
-      if (animating)
+      if (this.film) t = this.film.progress;
+      else if (animating)
         t = (Math.max(0, now - this.start) % (DRAW_MS + HOLD_MS)) / DRAW_MS;
       const eased = Math.min(1, Math.max(0, t));
       const per = this.tube.geometry.parameters.radialSegments * 6;
@@ -1136,7 +1148,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         Math.max(0.25, Math.pow(1.2 / this.camera.zoom, 0.75)),
       );
       this.routeShrink.value = this.routeRadius * (1 - f);
-      this.runner.scale.setScalar(f);
+      // In the reel the ball stays easy to follow.
+      this.runner.scale.setScalar(this.film ? Math.max(f, 0.55) : f);
+      if (this.film) this.runner.visible = this.film.progress < 1;
     }
     if (
       !animating &&
@@ -1148,7 +1162,139 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.dirty = false;
     this.water?.reflect(this.renderer, this.scene, this.camera);
     this.composer.render();
+    this.onFrame?.();
   };
+
+  /** The canvas the diorama is drawn on. */
+  get domElement() {
+    return this.renderer.domElement;
+  }
+
+  /** Hands the camera and the route to the reel. */
+  startFilm() {
+    this.film = { progress: 0 };
+    this.controls.enabled = false;
+    this.controls.autoRotate = false;
+    if (this.weather) this.weather.group.visible = false;
+    this.dirty = true;
+  }
+
+  /** Gives the camera back to the viewer, at the usual view. */
+  stopFilm() {
+    this.film = undefined;
+    this.controls.enabled = true;
+    this.controls.reset();
+    if (this.weather) this.weather.group.visible = true;
+    this.setOptions(this.opts);
+  }
+
+  /**
+   * One frame of the reel. `progress` moves the ball along the route (0–1);
+   * `pull` goes from following the ball close up (0) to the whole diorama
+   * (1); the camera sits at `azimuth` degrees around it (45 is the usual
+   * corner view).
+   */
+  filmShot(progress: number, pull: number, azimuth: number) {
+    if (!this.film) return;
+    if (this.weather) this.weather.group.visible = false;
+    this.film.progress = Math.min(1, Math.max(0, progress));
+    const c = this.controls;
+    const home = c.target0.clone();
+    const target = home.clone();
+    if (this.curve) {
+      const p = this.curve
+        .getPointAt(this.film.progress)
+        .applyMatrix4(this.root.matrixWorld);
+      target.copy(p).lerp(home, pull);
+    }
+    // Close up the camera dips lower for drama, then rises to the usual
+    // corner height as it pulls back.
+    const reach = c.position0.distanceTo(home);
+    const usual = Math.acos((c.position0.y - home.y) / reach);
+    const polar = THREE.MathUtils.lerp(usual + 0.22, usual, pull);
+    const az = THREE.MathUtils.degToRad(azimuth);
+    this.camera.position.set(
+      target.x + reach * Math.sin(polar) * Math.sin(az),
+      target.y + reach * Math.cos(polar),
+      target.z + reach * Math.sin(polar) * Math.cos(az),
+    );
+    this.camera.lookAt(target);
+    c.target.copy(target);
+    // Zoom eases in log space so the pull-back feels even.
+    const close = 5.5,
+      far = c.zoom0;
+    this.camera.zoom = Math.exp(
+      THREE.MathUtils.lerp(Math.log(close), Math.log(far), pull),
+    );
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  /**
+   * The most striking corner to show the whole diorama from, in degrees:
+   * tall buildings at the back so they rise as a skyline instead of hiding
+   * the streets, water in the foreground, and the sun lighting the faces
+   * we see from the side (three-quarter light).
+   */
+  bestAzimuth() {
+    const features = this.toy?.features;
+    if (!features) return 45;
+    let hSum = 0;
+    const tall: { x: number; z: number; w: number }[] = [];
+    for (const b of features.buildings) {
+      const h = b.wallTop;
+      if (h < 12) continue;
+      let x = 0,
+        z = 0;
+      for (const [px, pz] of b.ring) {
+        x += px;
+        z += pz;
+      }
+      const w = h * h * Math.abs(ringArea(b.ring));
+      tall.push({ x: x / b.ring.length, z: z / b.ring.length, w });
+      hSum += w;
+    }
+    let wSum = 0;
+    const wet: { x: number; z: number; w: number }[] = [];
+    for (const a of features.areas) {
+      if (a.kind !== "water") continue;
+      let x = 0,
+        z = 0;
+      for (const [px, pz] of a.ring) {
+        x += px;
+        z += pz;
+      }
+      const w = Math.abs(ringArea(a.ring));
+      wet.push({ x: x / a.ring.length, z: z / a.ring.length, w });
+      wSum += w;
+    }
+    const half = (this.frameSize || 1) / 2;
+    const sun = new THREE.Vector2(this.sun.position.x, this.sun.position.z);
+    if (sun.lengthSq() > 0) sun.normalize();
+    let best = 45,
+      top = -Infinity;
+    for (let deg = 0; deg < 360; deg += 22.5) {
+      const az = THREE.MathUtils.degToRad(deg);
+      const dx = Math.sin(az),
+        dz = Math.cos(az);
+      // Distance from the camera side, -1 (front) to 1 (back).
+      const depth = (x: number, z: number) => -(x * dx + z * dz) / half;
+      let skyline = 0,
+        water = 0;
+      for (const t of tall) skyline += t.w * depth(t.x, t.z);
+      for (const w of wet) water -= w.w * depth(w.x, w.z);
+      const light = -Math.pow(sun.x * dx + sun.y * dz - 0.5, 2);
+      const score =
+        (hSum ? skyline / hSum : 0) +
+        0.6 * (wSum ? water / wSum : 0) +
+        0.5 * light;
+      if (score > top) {
+        top = score;
+        best = deg;
+      }
+    }
+    return best;
+  }
 
   private clear() {
     this.google?.dispose();

@@ -21,13 +21,23 @@ export function DioramaView({
   settings,
   tilesKey,
   onTilesFailed,
+  onScene,
+  onRevealed,
 }: {
   run: Run;
   settings: Settings;
   /** undefined until known; null means use the map models. */
   tilesKey: string | null | undefined;
   onTilesFailed: () => void;
+  /** The 3D scene once it exists (the city reel steers it). */
+  onScene?: (scene: DioramaScene | null) => void;
+  /** The model for this run is shown and finished. */
+  onRevealed?: (run: Run) => void;
 }) {
+  const sceneCb = useRef(onScene);
+  sceneCb.current = onScene;
+  const revealedCb = useRef(onRevealed);
+  revealedCb.current = onRevealed;
   const failed = useRef(onTilesFailed);
   failed.current = onTilesFailed;
   const [credits, setCredits] = useState("");
@@ -37,6 +47,8 @@ export function DioramaView({
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [sky, setSky] = useState<Sky | null>(null);
+  /** The run whose map data has finished loading (guards a stale reveal). */
+  const [readyFor, setReadyFor] = useState<string | null>(null);
   /** The model looks finished (Google's scan has shaped it, if used). */
   const [settled, setSettled] = useState(false);
   /** Gave up waiting for the finishing touches; show what there is. */
@@ -60,7 +72,9 @@ export function DioramaView({
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
+    sceneCb.current?.(s);
     return () => {
+      sceneCb.current?.(null);
       observer.disconnect();
       s.dispose();
       scene.current = null;
@@ -70,6 +84,7 @@ export function DioramaView({
   useEffect(() => {
     let live = true;
     setStatus({ state: "loading" });
+    setReadyFor(null);
     setSettled(false);
     setPatience(false);
     setCredits("");
@@ -97,9 +112,14 @@ export function DioramaView({
             setSettled(false);
             scene.current?.build(data, 1, tilesKey);
             setStatus({ state: "ready" });
+            setReadyFor(run.id);
           })
           // Without map data the clay scan stays, which is a fine result.
-          .catch(() => live && setStatus({ state: "ready" }));
+          .catch(() => {
+            if (!live) return;
+            setStatus({ state: "ready" });
+            setReadyFor(run.id);
+          });
         return;
       }
       job.base
@@ -117,20 +137,21 @@ export function DioramaView({
           if (!live) return;
           scene.current?.build(data, relief);
           setStatus({ state: "ready" });
+          setReadyFor(run.id);
         })
-        .catch(
-          () =>
-            live &&
-            setStatus((s) =>
-              s.state === "error"
-                ? s
-                : {
-                    state: "partial",
-                    message:
-                      "Streets and buildings couldn't load: the free map servers are busy.",
-                  },
-            ),
-        );
+        .catch(() => {
+          if (!live) return;
+          setReadyFor(run.id);
+          setStatus((s) =>
+            s.state === "error"
+              ? s
+              : {
+                  state: "partial",
+                  message:
+                    "Streets and buildings couldn't load: the free map servers are busy.",
+                },
+          );
+        });
     }, 350);
     return () => {
       live = false;
@@ -163,6 +184,9 @@ export function DioramaView({
     const t = setTimeout(() => setPatience(true), done ? 12_000 : 60_000);
     return () => clearTimeout(t);
   }, [revealed, done]);
+  useEffect(() => {
+    if (revealed && readyFor === run.id) revealedCb.current?.(run);
+  }, [revealed, run, readyFor]);
   const step = status.state === "loading" ? 0 : done ? 2 : 1;
   // Options apply to each new build; the route starts drawing on reveal.
   useEffect(

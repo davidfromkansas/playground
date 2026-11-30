@@ -126,6 +126,16 @@ three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @m
 
 RunDiorama → DioramaView (canvas + status overlays), RunCarousel (a strip of run cards with the route's shape, name, distance and date; arrows and arrow keys step through runs), DioramaControls (panel + mobile sheet).
 
+## City reel
+
+"Play city reel" (`reel-player.tsx`, `reel.ts`) opens a full-screen 16:9 player and records it as a video (MP4 where the browser can, else WebM; "Download video" when it ends).
+
+- **Cities**: runs are grouped by the centre of their track on a 0.1° grid; each group's run nearest 8 km is named with OpenStreetMap's Nominatim reverse geocoder (one request a second, per its usage policy; answers kept in localStorage), and groups with the same city merge. Cities play in the order they were first run.
+- **Each city** (15.5 s): the diorama loads behind the player (recording pauses), then the camera follows the white ball along the route close up and a little lower than usual (9 s), pulls back to the whole diorama (3.5 s) and drifts (3 s). The scene's `filmShot(progress, pull, azimuth)` places the camera; controls and weather are off while filming.
+- **Most striking corner** (`bestAzimuth`): of 16 headings, the one that puts tall buildings (weighted by height² × footprint) at the back so they read as a skyline, water in the foreground, and the sun at three-quarters to the side of the camera.
+- **Titles**: the city's name large and centred as the scene opens and again over the wide view, a lower-left lockup in between, with the neighbourhood, month and distance in Inter. Each city has its own typeface and mark from Google Fonts (New York subway bullet, Amsterdam's three crosses, Kyoto in Shippori Mincho with 京都, Hong Kong neon with 香港, Miami in Monoton, Texas in Rye, Yosemite park-sign caps, and so on; Fraunces italic elsewhere).
+- Frames are copied from the WebGL canvas right after each render (`onFrame`), so no preserved drawing buffer is needed.
+
 ## Live Strava runs
 
 `/api/run-diorama/runs` returns every outdoor run (Run or TrailRun with a GPS track, skipping any with a top speed over 12 m/s, which means a drive) straight from the Strava API, merged with any saved in `RUN_DIORAMA_RUNS`, newest first. Setup: a Strava API application whose client ID and secret are in `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` (Vercel env), with its callback domain set to the site's host. The page then shows a "Connect Strava" button: `/api/run-diorama/strava/connect` sends the owner to Strava (scope `activity:read_all`, CSRF state cookie), and `/strava/callback` keeps the tokens in an AES-GCM encrypted, http-only cookie (keyed by the client secret, path `/api/run-diorama`, one year). No database; GPS tracks are never stored. Optional `STRAVA_REFRESH_TOKEN` serves browsers that haven't connected. Each server instance caches the list for 2 minutes; the page re-checks when it comes back into view (at most every 2 minutes) and every 10 minutes, so new runs appear on their own. All routes require the playground sign-in.
@@ -167,6 +177,7 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `landcover.ts`, `app/api/run-diorama/landcover/route.ts` — WorldCover grid for the square.
 - `sky.ts` — sun position and run-hour weather; `weather-fx.ts` — clouds, rain and snow.
 - `scene-data.ts` — loads and caches SceneData per run and size.
+- `reel.ts`, `reel-player.tsx` — the city reel: picking and naming cities, title typography, camera timeline and recording.
 - `scene-cache.ts` — keeps finished map data in IndexedDB (30 days, versioned) and Google's scan measurements in memory for the visit.
 - `tunnels.ts` — tunnel portals.
 - `map-texture.ts` — paints the top-down map texture and the tree mask.

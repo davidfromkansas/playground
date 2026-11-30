@@ -1,9 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { defaults, isSettings, sampleRuns, storageKey } from "./data";
 import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
 import { RunCarousel } from "./run-carousel";
+import { ReelPlayer } from "./reel-player";
+import type { DioramaScene } from "./diorama-scene";
 import { StravaBar } from "./strava-bar";
 import { loadConfig, type StravaState } from "./load-runs";
 import type { Run, Settings } from "./types";
@@ -18,6 +20,23 @@ export default function RunDiorama() {
   const [strava, setStrava] = useState<StravaState>("off");
   const [notice, setNotice] = useState("");
   const [guest, setGuest] = useState(false);
+  // The city reel takes over the diorama while it plays.
+  const [reelRun, setReelRun] = useState<Run | null>(null);
+  const [scene, setScene] = useState<DioramaScene | null>(null);
+  const waiting = useRef(new Map<string, (ok: boolean) => void>());
+  function waitFor(r: Run) {
+    return new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => {
+        waiting.current.delete(r.id);
+        resolve(false);
+      }, 150_000);
+      waiting.current.set(r.id, (ok) => {
+        clearTimeout(t);
+        waiting.current.delete(r.id);
+        resolve(ok);
+      });
+    });
+  }
   useEffect(() => {
     // Back from Strava's sign-in: say how it went, then tidy the address.
     const back = new URLSearchParams(location.search).get("strava");
@@ -73,7 +92,7 @@ export default function RunDiorama() {
       /* Settings remain in memory. */
     }
   }
-  const run = runs.find((r) => r.id === settings.run) ?? runs[0];
+  const run = reelRun ?? runs.find((r) => r.id === settings.run) ?? runs[0];
   return (
     <main className="shell library">
       <div className="eyebrow">MAPS / 3D</div>
@@ -92,6 +111,14 @@ export default function RunDiorama() {
           setTilesFailed(true);
           setTilesKey(null);
         }}
+        onScene={setScene}
+        onRevealed={(r) => waiting.current.get(r.id)?.(true)}
+      />
+      <ReelPlayer
+        runs={runs}
+        scene={scene}
+        show={setReelRun}
+        waitFor={waitFor}
       />
       {tilesFailed && (
         <p className="mt-3 text-sm text-muted-foreground">
