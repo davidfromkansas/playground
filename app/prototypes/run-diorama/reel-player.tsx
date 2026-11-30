@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Clapperboard, Download, Square } from "lucide-react";
+import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { Button } from "@/components/ui/button";
 import type { DioramaScene } from "./diorama-scene";
 import {
@@ -20,18 +21,67 @@ const W = 1920,
 const smooth = (t: number) =>
   t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (6 * t - 15) + 10);
 
-/** The first recording format this browser supports, MP4 preferred. */
-function pickFormat() {
-  if (typeof MediaRecorder === "undefined") return null;
-  return (
-    [
-      "video/mp4;codecs=avc1.640028",
-      "video/mp4",
-      "video/webm;codecs=vp9",
-      "video/webm",
-    ].find((t) => MediaRecorder.isTypeSupported(t)) ?? null
-  );
+const FPS = 30;
+
+/**
+ * Encodes the reel frame by frame with WebCodecs into an MP4, so the video
+ * holds only the city scenes (no loading pauses) at an even 30 frames a
+ * second, whatever the screen's refresh rate.
+ */
+class Recorder {
+  private frames = 0;
+  private target = new ArrayBufferTarget();
+  private muxer = new Muxer({
+    target: this.target,
+    video: { codec: "avc", width: W, height: H, frameRate: FPS },
+    fastStart: "in-memory",
+  });
+  private encoder = new VideoEncoder({
+    output: (chunk, meta) => this.muxer.addVideoChunk(chunk, meta),
+    error: (e) => console.warn("Run Diorama: reel encoding failed:", e),
+  });
+
+  static async create(): Promise<Recorder | null> {
+    if (typeof VideoEncoder === "undefined") return null;
+    const { supported } = await VideoEncoder.isConfigSupported(CONFIG);
+    if (!supported) return null;
+    const r = new Recorder();
+    r.encoder.configure(CONFIG);
+    return r;
+  }
+
+  /** Seconds of video so far. */
+  get time() {
+    return this.frames / FPS;
+  }
+
+  add(canvas: HTMLCanvasElement) {
+    if (this.encoder.state !== "configured") return;
+    const frame = new VideoFrame(canvas, {
+      timestamp: Math.round((this.frames * 1e6) / FPS),
+      duration: Math.round(1e6 / FPS),
+    });
+    this.encoder.encode(frame, { keyFrame: this.frames % (FPS * 2) === 0 });
+    frame.close();
+    this.frames++;
+  }
+
+  async finish() {
+    if (this.encoder.state === "configured") await this.encoder.flush();
+    this.encoder.close();
+    if (!this.frames) return null;
+    this.muxer.finalize();
+    return new Blob([this.target.buffer], { type: "video/mp4" });
+  }
 }
+
+const CONFIG: VideoEncoderConfig = {
+  codec: "avc1.640028",
+  width: W,
+  height: H,
+  bitrate: 5_000_000,
+  framerate: FPS,
+};
 
 /**
  * Plays the city reel full screen: for each city, the diorama of one run
@@ -43,6 +93,7 @@ export function ReelPlayer({
   scene,
   show,
   waitFor,
+  prefetch,
 }: {
   runs: Run[];
   scene: DioramaScene | null;
@@ -50,6 +101,8 @@ export function ReelPlayer({
   show: (run: Run | null) => void;
   /** Resolves once that run's diorama is finished, or false after a while. */
   waitFor: (run: Run) => Promise<boolean>;
+  /** Starts loading a run's map data ahead of time. */
+  prefetch?: (run: Run) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -85,33 +138,26 @@ export function ReelPlayer({
     const canvas = screen.current;
     if (!canvas || stop.current || !scenes.length) {
       if (!scenes.length) setNote("Couldn't name any cities right now.");
-      finish(null, [], "");
+      finish(null);
       return;
     }
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
     const gl = scene.domElement;
-    const format = pickFormat();
-    const chunks: Blob[] = [];
-    let recorder: MediaRecorder | null = null;
-    if (format) {
-      recorder = new MediaRecorder(canvas.captureStream(30), {
-        mimeType: format,
-        videoBitsPerSecond: 16_000_000,
-      });
-      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    }
+    const recorder = await Recorder.create();
     scene.startFilm();
     for (const [i, sc] of scenes.entries()) {
       if (stop.current) break;
       setNote(`Building ${sc.place.city} (${i + 1} of ${scenes.length})…`);
       await loadFonts(sc.style);
       show(sc.run);
+      // The next city's maps load while this one plays.
+      if (scenes[i + 1]) prefetch?.(scenes[i + 1].run);
       if (!(await waitFor(sc.run)) || stop.current) continue;
       await shoot(sc, ctx, gl, recorder);
     }
-    finish(recorder, chunks, format ?? "");
+    finish(recorder);
   }
 
   /** Films one city: follow, pull back, hold. */
@@ -119,7 +165,7 @@ export function ReelPlayer({
     sc: Scene,
     ctx: CanvasRenderingContext2D,
     gl: HTMLCanvasElement,
-    recorder: MediaRecorder | null,
+    recorder: Recorder | null,
   ) {
     const s = scene!;
     const best = s.bestAzimuth();
@@ -132,7 +178,8 @@ export function ReelPlayer({
     ].join("  ·  ");
     setNote("");
     return new Promise<void>((done) => {
-      let start = -1;
+      let start = -1,
+        written = 0;
       const at = (now: number) => (start < 0 ? 0 : (now - start) / 1000);
       s.onBeforeFrame = (now) => {
         if (start < 0) start = now;
@@ -171,45 +218,35 @@ export function ReelPlayer({
           ctx.fillStyle = `rgba(0,0,0,${Math.min(1, black)})`;
           ctx.fillRect(0, 0, W, H);
         }
-        if (recorder) {
-          if (recorder.state === "inactive") recorder.start(1000);
-          else if (recorder.state === "paused") recorder.resume();
-        }
+        // Write video frames to keep pace with the scene's clock: a slow
+        // render repeats a frame rather than shortening the scene.
+        if (recorder)
+          for (let n = 0; n < 3 && written / FPS <= t; n++, written++)
+            recorder.add(ctx.canvas);
         if (t >= SCENE_S || stop.current) {
           s.onBeforeFrame = s.onFrame = undefined;
-          if (recorder?.state === "recording") recorder.pause();
           done();
         }
       };
     });
   }
 
-  function finish(
-    recorder: MediaRecorder | null,
-    chunks: Blob[],
-    format: string,
-  ) {
+  async function finish(recorder: Recorder | null) {
     if (scene) {
       scene.onBeforeFrame = scene.onFrame = undefined;
       scene.stopFilm();
     }
     show(null);
-    if (!recorder || recorder.state === "inactive") {
-      setOpen(false);
-      return;
-    }
-    recorder.onstop = () => {
-      const type = format.split(";")[0];
-      const blob = new Blob(chunks, { type });
-      const ext = type.includes("mp4") ? "mp4" : "webm";
-      if (blob.size)
+    if (recorder) {
+      setNote("Saving the video…");
+      const blob = await recorder.finish();
+      if (blob)
         setVideo({
           url: URL.createObjectURL(blob),
-          name: `run-diorama-cities.${ext}`,
+          name: "run-diorama-cities.mp4",
         });
-      setOpen(false);
-    };
-    recorder.stop();
+    }
+    setOpen(false);
   }
 
   return (

@@ -120,7 +120,7 @@ None at runtime.
 
 ## Key Dependencies
 
-three (WebGL, OrbitControls, DRACOLoader), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
+three (WebGL, OrbitControls, DRACOLoader), mp4-muxer (reel video), 3d-tiles-renderer 0.5.4, pmtiles + @mapbox/vector-tile + pbf (Overture tiles), geotiff (WorldCover, server only), shadcn Button, NativeSelect, Switch, Sheet, Spinner, date-fns, Lucide icons.
 
 ## Component Tree
 
@@ -128,7 +128,7 @@ RunDiorama → DioramaView (canvas + status overlays), ReelPlayer (the city reel
 
 ## City reel
 
-"Play city reel" (`reel-player.tsx`, `reel.ts`) opens a full-screen 16:9 player and records it as a video (MP4 where the browser can, else WebM; "Download video" when it ends).
+"Play city reel" (`reel-player.tsx`, `reel.ts`) opens a full-screen 16:9 player and records it as a 1080p, 30 fps MP4 ("Download video" when it ends). Frames are encoded with WebCodecs (`VideoEncoder`, H.264 at 5 Mbps) and muxed with mp4-muxer, each with its own timestamp, so loading pauses between cities never reach the video; frames are written to keep pace with the scene's clock. The next city's map data loads while the current one plays.
 
 - **Cities**: runs are grouped by the centre of their track on a 0.1° grid; each group's run nearest 8 km is named with OpenStreetMap's Nominatim reverse geocoder (one request a second, per its usage policy; answers kept in localStorage), and groups with the same city merge (a town is used rather than its county; `?reel=Kyoto,Amsterdam` plays just those cities). The wall of light and the start and finish flags are hidden while filming. Cities play in the order they were first run.
 - **Each city** (15.5 s): the diorama loads behind the player (recording pauses), then the camera follows the white ball along the route close up and a little lower than usual (9 s), pulls back to the whole diorama (3.5 s) and drifts (3 s). The scene's `filmShot(progress, pull, azimuth)` places the camera; controls and weather are off while filming.

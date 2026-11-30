@@ -5,6 +5,7 @@ import { DioramaView } from "./diorama-view";
 import { DioramaControls } from "./diorama-controls";
 import { RunCarousel } from "./run-carousel";
 import { ReelPlayer } from "./reel-player";
+import { sceneFor } from "./scene-data";
 import type { DioramaScene } from "./diorama-scene";
 import { StravaBar } from "./strava-bar";
 import { loadConfig, type StravaState } from "./load-runs";
