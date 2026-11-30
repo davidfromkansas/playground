@@ -107,7 +107,6 @@ export function pierMesh(
       g,
       new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
     );
-    mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
   add(decks, DECK);

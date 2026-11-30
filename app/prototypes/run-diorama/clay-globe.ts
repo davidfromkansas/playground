@@ -61,8 +61,6 @@ export class ClayGlobe {
     this.renderer.setPixelRatio(
       Math.min(lowMemory ? 1.5 : 2, window.devicePixelRatio),
     );
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -80,13 +78,6 @@ export class ClayGlobe {
     this.scene.add(new THREE.HemisphereLight(0xfff4e6, 0x8a7a9a, 1.3));
     const key = new THREE.DirectionalLight(0xfff0dc, 2.4);
     key.position.set(3, 4, 4);
-    key.castShadow = true;
-    key.shadow.mapSize.setScalar(lowMemory ? 1024 : 2048);
-    key.shadow.radius = 6;
-    key.shadow.bias = -0.0005;
-    const s = key.shadow.camera as THREE.OrthographicCamera;
-    s.left = s.bottom = -1.6;
-    s.right = s.top = 1.6;
     this.scene.add(key);
     const fill = new THREE.DirectionalLight(0xc8dcff, 0.7);
     fill.position.set(-4, 1, 2);
@@ -136,7 +127,6 @@ export class ClayGlobe {
       emissiveIntensity: 0.2,
     });
     this.ball = new THREE.Mesh(geo, mat);
-    this.ball.castShadow = this.ball.receiveShadow = true;
     this.earth.add(this.ball);
   }
 
@@ -175,7 +165,6 @@ export class ClayGlobe {
       head.scale.set(1, 0.92, 1);
       const shaft = new THREE.Mesh(stem, stemMat);
       pin.add(shaft, head);
-      pin.traverse((o) => (o.castShadow = true));
       const p = toVector(city.lat, city.lng, 1.03);
       pin.position.copy(p);
       pin.quaternion.setFromUnitVectors(
@@ -264,7 +253,6 @@ export class ClayGlobe {
         );
         m.position.set((k - (n - 1) / 2) * 0.055, ((k * 13) % 3) * 0.01, 0);
         m.scale.y = 0.75;
-        m.castShadow = true;
         puff.add(m);
       }
       const p = toVector(lat, lng, 1.2);

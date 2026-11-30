@@ -58,7 +58,6 @@ export class WeatherFx {
         (hash(i, 17) - 0.5) * SPAN * 2,
       );
       mesh.rotation.y = hash(i, 19) * Math.PI;
-      mesh.castShadow = true;
       this.group.add(mesh);
       this.clouds.push({ mesh, speed: 0.6 + hash(i, 23) * 0.8 });
     }

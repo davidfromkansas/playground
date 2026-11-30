@@ -123,7 +123,6 @@ export class Traffic {
       Math.max(1, this.cars.length),
     );
     this.mesh.count = this.cars.length;
-    this.mesh.castShadow = true;
     const c = new THREE.Color();
     this.cars.forEach((car, k) =>
       this.mesh.setColorAt(

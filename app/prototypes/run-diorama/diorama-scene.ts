@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -62,7 +61,6 @@ export class DioramaScene {
   private sky?: Sky;
   private weather?: WeatherFx;
   private composer: EffectComposer;
-  private ao: GTAOPass;
   private buildingsMesh?: THREE.Object3D;
   private treesGroup?: THREE.Group;
   private tube?: THREE.Mesh<THREE.TubeGeometry>;
@@ -130,9 +128,6 @@ export class DioramaScene {
       alpha: true,
     });
     this.renderer.setPixelRatio(pixelRatio());
-    this.renderer.shadowMap.enabled = true;
-    // Smoothly filtered soft shadows (PCF with a radius dithers into speckles).
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // Filmic but colour-true, so the toy palette keeps its hues.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -142,17 +137,6 @@ export class DioramaScene {
 
     // Cool sky fill and a green bounce from the ground, against a warm sun.
     this.sun.position.set(-70, 120, 45);
-    this.sun.castShadow = true;
-    // Phones: a quarter of the shadow memory; at phone size it looks the same.
-    const shadow = lowMemory ? 2048 : 4096;
-    this.sun.shadow.mapSize.set(shadow, shadow);
-    const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -95;
-    sc.right = sc.top = 95;
-    sc.near = 1;
-    sc.far = 400;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.root);
     // Soft studio reflections, so glass, water towers and cars pick up
     // highlights instead of reading as flat paint.
@@ -182,7 +166,6 @@ export class DioramaScene {
     this.controls.maxZoom = 6;
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
-    // Soft contact shadows in corners, alleys and under trees.
     // Multisampled, so edges stay crisp through the post passes.
     this.composer = new EffectComposer(
       this.renderer,
@@ -192,32 +175,6 @@ export class DioramaScene {
       }),
     );
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.ao = new GTAOPass(this.scene, this.camera, 512, 512);
-    this.ao.updateGtaoMaterial({
-      radius: 0.9,
-      distanceExponent: 1.5,
-      thickness: 1.5,
-      scale: 1.1,
-      samples: lowMemory ? 6 : 12,
-    });
-    this.ao.blendIntensity = 0.9;
-    // Glowing, see-through things (the light wall) shouldn't darken as if
-    // they were solid: leave them out of the occlusion pass.
-    const gtao = this.ao as unknown as {
-      _overrideVisibility: () => void;
-      _visibilityCache: THREE.Object3D[];
-    };
-    const hideLines = gtao._overrideVisibility.bind(this.ao);
-    gtao._overrideVisibility = () => {
-      hideLines();
-      this.scene.traverse((o) => {
-        if (o.userData.noAO && o.visible) {
-          o.visible = false;
-          gtao._visibilityCache.push(o);
-        }
-      });
-    };
-    this.composer.addPass(this.ao);
     // A soft bloom after dark, so lit windows, the route and headlights glow.
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0, 0.5, 0.82);
     this.bloom.enabled = false;
@@ -288,8 +245,7 @@ export class DioramaScene {
       return;
     }
     const night = sky.elevation < -4;
-    // Keep shadows readable: a sun just above the horizon would stretch them
-    // across the whole board and throw a long slab across the table.
+    // Keep the light high enough that the model never goes dim at dusk.
     const el = (Math.max(night ? 35 : 22, sky.elevation) * Math.PI) / 180;
     const az = (sky.azimuth * Math.PI) / 180;
     this.sun.position
@@ -374,10 +330,6 @@ export class DioramaScene {
       top,
       new THREE.MeshStandardMaterial({ map, roughness: 0.95 }),
     );
-    surface.receiveShadow = true;
-    // The whole block casts one shadow on the table, so buildings' shadows
-    // don't fall through the ground onto it.
-    surface.castShadow = true;
     this.root.add(surface);
     // Google's scan is only measured, never shown: it shapes the toy city
     // built from the map data.
@@ -437,18 +389,8 @@ export class DioramaScene {
     }
 
     // Cut sides: soil strata that follow the surface down to a flat base.
-    // The cut sides cast too, so the block's shadow on the table is one solid
-    // shape rather than streaks from the buildings on top.
     const sides = this.sides(t.heights, n, half, relief, t.min, thickness);
-    sides.traverse((o) => (o.castShadow = true));
     this.root.add(sides);
-    const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(f.size * 3, f.size * 3).rotateX(-Math.PI / 2),
-      new THREE.ShadowMaterial({ opacity: 0.22 }),
-    );
-    shadow.position.y = -thickness - 0.5;
-    shadow.receiveShadow = true;
-    this.root.add(shadow);
 
     if (features && (!tilesKey || toy)) {
       this.toy = { features, y };
@@ -641,7 +583,6 @@ export class DioramaScene {
     });
     for (const mesh of [tank, cap, legs]) mesh.count = towers.length;
     for (const mesh of [box, tank, cap, legs]) {
-      mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
     }
     return group;
@@ -705,7 +646,6 @@ export class DioramaScene {
         side: THREE.DoubleSide,
       }),
     );
-    mesh.receiveShadow = true;
     const base = new THREE.Mesh(
       new THREE.PlaneGeometry(half * 2, half * 2).rotateX(Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: palette.base }),
@@ -846,7 +786,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         );
     };
     const result = new THREE.Mesh(g, material);
-    result.castShadow = result.receiveShadow = true;
     return result;
   }
 
@@ -1018,8 +957,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     place(pines, cones, true);
     trunks.count = ti;
     for (const mesh of [trunks, crowns, cones]) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
       group.add(mesh);
     }
     return group;
@@ -1093,7 +1030,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       ),
       this.routeMaterial(),
     );
-    tube.castShadow = true;
     tube.customDepthMaterial = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking,
     });
@@ -1110,7 +1046,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         emissiveIntensity: 0.25,
       }),
     );
-    this.runner.castShadow = true;
     const pin = (p: THREE.Vector3, color: string) => {
       const g = new THREE.Group();
       const pole = new THREE.Mesh(
@@ -1125,7 +1060,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       flag.position.set(radius * 2, radius * 7.6, 0);
       g.add(pole, flag);
       g.position.copy(p);
-      g.traverse((o) => (o.castShadow = true));
       return g;
     };
     const first = pts[0],
@@ -1392,7 +1326,6 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.clear();
     this.weather?.dispose();
     this.controls.dispose();
-    this.ao.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }

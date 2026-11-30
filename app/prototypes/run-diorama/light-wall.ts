@@ -85,7 +85,6 @@ void main() {
     });
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.renderOrder = 2;
-    this.mesh.userData.noAO = true;
   }
 
   /** Time (ms) and how much of the route is drawn (0–1). */

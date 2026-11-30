@@ -1175,7 +1175,6 @@ export class Bridges {
           side: THREE.DoubleSide,
         }),
       );
-      deck.castShadow = deck.receiveShadow = true;
       this.group.add(deck);
     }
     const solid = (geos: THREE.BufferGeometry[], color?: string) => {
@@ -1190,7 +1189,6 @@ export class Bridges {
             : { vertexColors: true, roughness: 0.85 },
         ),
       );
-      m.castShadow = m.receiveShadow = true;
       this.group.add(m);
     };
     solid(pillars, SIDE);

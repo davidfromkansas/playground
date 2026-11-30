@@ -65,7 +65,6 @@ export function tunnelPortals(
       new THREE.MeshStandardMaterial({ color, roughness: 0.9 }),
     );
     geos.forEach((x) => x.dispose());
-    m.castShadow = m.receiveShadow = true;
     group.add(m);
   };
   add(walls, WALL);

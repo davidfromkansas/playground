@@ -76,8 +76,6 @@ export class ClayPainter {
       old.dispose();
       mesh.material = m;
       // Shadow passes ignore the clipping box, so the scan casts none.
-      mesh.castShadow = false;
-      mesh.receiveShadow = true;
     });
   }
 
