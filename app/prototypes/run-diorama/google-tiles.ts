@@ -225,7 +225,7 @@ export class GoogleCity {
         planes: this.planes,
       });
       this.opts.onCapture?.(result);
-    }, 400);
+    }, 120);
   }
 
   /**

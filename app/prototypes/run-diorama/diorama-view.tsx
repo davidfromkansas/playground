@@ -104,12 +104,14 @@ export function DioramaView({
         })
         .catch(() => {});
       if (tilesKey) {
-        // Google mode: true-scale hills. The scan shows as clay right away;
-        // once streets and outlines load, it becomes the toy city's measure.
+        // Google mode: true-scale hills. The bare ground goes up first and
+        // Google's scan starts loading; the map data then builds the toy city
+        // the scan measures.
         job.base
           .then((data) => {
             if (!live) return;
-            scene.current?.build(data, 1, tilesKey);
+            // A saved scene arrives whole: the full step builds it once.
+            if (!data.features) scene.current?.build(data, 1, tilesKey);
             setStatus((s) => (s.state === "ready" ? s : { state: "details" }));
           })
           .catch(
@@ -136,7 +138,7 @@ export function DioramaView({
       job.base
         .then((data) => {
           if (!live) return;
-          scene.current?.build(data, relief);
+          if (!data.features) scene.current?.build(data, relief);
           setStatus((s) => (s.state === "ready" ? s : { state: "details" }));
         })
         .catch(
