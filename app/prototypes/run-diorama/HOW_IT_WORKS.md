@@ -140,7 +140,7 @@ The half-built model never shows. `diorama-loader.tsx` covers the canvas with th
 
 ## Caching
 
-A diorama's map data (elevation, map features, land cover and bridge parts) is saved in the browser's IndexedDB once it has fully loaded, keyed by run, surroundings and route, for 30 days. The next visit reads it back and skips every network load except Google's tiles. `VERSION` in `scene-cache.ts` is bumped whenever the stored shape changes, so stale entries are ignored. Google's scan measurements are not stored (Google's terms don't allow it); they are kept in memory for the visit only (the last four squares), so switching back to a run skips the sculpting step and the tile load.
+A diorama's map data (elevation, map features, land cover and bridge parts) is saved in the browser's IndexedDB once it has fully loaded, keyed by run, surroundings and route, for 30 days. The next visit reads it back and skips every network load except Google's tiles. `VERSION` in `scene-cache.ts` is bumped whenever the stored shape or the way map data is read changes, so stale entries are ignored. Google's scan measurements are not stored (Google's terms don't allow it); they are kept in memory for the visit only (the last four squares), so switching back to a run skips the sculpting step and the tile load.
 
 ## Error Handling
 
