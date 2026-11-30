@@ -52,6 +52,8 @@ export type Road = {
   line: Point[];
   /** Carried on a bridge or viaduct (OSM bridge=*). */
   bridge?: boolean;
+  /** Runs underground (OSM tunnel=*): hidden, with a portal where it surfaces. */
+  tunnel?: boolean;
   /** Deck height (diorama meters) at each point of `line`, for bridges. */
   heights?: number[];
 };

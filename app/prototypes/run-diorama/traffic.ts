@@ -66,7 +66,8 @@ export class Traffic {
     const half = size / 2 - 6;
     const inside = ([x, z]: Point) => Math.abs(x) < half && Math.abs(z) < half;
     for (const r of roads) {
-      if (r.kind !== "road" || r.width < 6 || r.line.length < 2) continue;
+      if (r.kind !== "road" || r.width < 6 || r.line.length < 2 || r.tunnel)
+        continue;
       // Only the stretches inside the square carry cars.
       const pieces: { pts: Point[]; start: number }[] = [];
       let cur: { pts: Point[]; start: number } | null = null;

@@ -211,8 +211,12 @@ function buildingTags(p: Record<string, unknown>, part: boolean): Tags {
 /** OSM-style tags for a transportation segment, or null to skip it. */
 function segmentTags(p: Record<string, unknown>): Tags | null {
   const all = text(p);
-  if (/is_tunnel|is_underground/.test(all)) return null;
-  const bridge: Tags = /is_bridge/.test(all) ? { bridge: "yes" } : {};
+  if (/is_underground/.test(all)) return null;
+  const bridge: Tags = /is_bridge/.test(all)
+    ? { bridge: "yes" }
+    : /is_tunnel/.test(all)
+      ? { tunnel: "yes" }
+      : {};
   const cls = String(p.class ?? "");
   if (p.subtype === "rail") {
     if (cls === "subway" || cls === "funicular") return null;

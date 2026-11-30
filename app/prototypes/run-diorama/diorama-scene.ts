@@ -7,6 +7,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
+import { tunnelPortals } from "./tunnels";
 import { hash, pointInRing } from "./geo";
 import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
@@ -17,6 +18,7 @@ import { pierMesh } from "./piers";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { Bridges } from "./bridges";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { WeatherFx } from "./weather-fx";
 import { coverAt } from "./landcover";
 import type { Sky } from "./sky";
@@ -403,6 +405,7 @@ export class DioramaScene {
         features.bridgeParts?.supports.length ? features.bridgeParts : null,
       );
       this.root.add(this.bridges.group);
+      this.root.add(tunnelPortals(features.roads, y, f.size));
       this.traffic = new Traffic(features.roads, y, f.size);
       this.root.add(this.traffic.mesh);
       if (wet) {
@@ -752,7 +755,12 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     const grow = Math.max(1, f.size / 1200);
     // Street trees line the sidewalks of smaller streets.
     for (const r of features.roads) {
-      if (r.kind !== "road" || r.width > 9 || spots.length > MAX_TREES / 2)
+      if (
+        r.kind !== "road" ||
+        r.width > 9 ||
+        r.tunnel ||
+        spots.length > MAX_TREES / 2
+      )
         continue;
       const gap = 17 * grow,
         off = r.width / 2 + 3.2;
@@ -849,7 +857,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       list.length,
     );
     const crowns = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 2),
+      leafyCrown(),
       mat,
       Math.max(1, leafy.length),
     );
@@ -1093,4 +1101,41 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.composer.dispose();
     this.renderer.dispose();
   }
+}
+
+/**
+ * A leafy crown as a cluster of lumps rather than one ball, so canopies read
+ * as foliage. About a unit sphere overall; each instance is scaled and turned.
+ */
+function leafyCrown() {
+  const lumps: [number, number, number, number][] = [
+    [0, 0, 0, 0.78],
+    [0.42, 0.12, 0.22, 0.58],
+    [-0.4, 0.08, -0.26, 0.6],
+    [0.06, 0.42, -0.12, 0.55],
+    [-0.14, -0.16, 0.42, 0.52],
+    [0.3, -0.12, -0.38, 0.48],
+  ];
+  const parts = lumps.map(([x, y, z, r], i) => {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    // Nudge each vertex a little so no two lumps are perfect spheres.
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < pos.count; k++) {
+      // Keyed by position, so the copies of a shared corner move together.
+      const j =
+        1 +
+        (hash(
+          Math.round(pos.getX(k) * 1000) + i * 7,
+          Math.round(pos.getY(k) * 1000) * 3 + Math.round(pos.getZ(k) * 1000),
+        ) -
+          0.5) *
+          0.22;
+      pos.setXYZ(k, pos.getX(k) * j, pos.getY(k) * j, pos.getZ(k) * j);
+    }
+    return g.translate(x, y, z);
+  });
+  const g = mergeGeometries(parts)!;
+  parts.forEach((p) => p.dispose());
+  g.computeVertexNormals();
+  return g;
 }

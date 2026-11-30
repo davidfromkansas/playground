@@ -81,6 +81,7 @@ export const palette = {
   road: "#5d636c",
   curb: "#e4e0d6",
   roadLine: "#ffffff",
+  centreLine: "#f2c230",
   path: "#ead9ae",
   rail: "#8c7f74",
   railTie: "#5b5049",

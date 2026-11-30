@@ -72,6 +72,8 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
       ctx.stroke();
     }
   }
+  // Fine mottling, so lawns, fields and lots read as ground, not flat paint.
+  grain(ctx, size);
   const stroke = (r: Road, color: string, extra: number) => {
     linePath(ctx, r.line);
     ctx.strokeStyle = color;
@@ -80,7 +82,8 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
   };
   for (const w of features.waterways) stroke(w, palette.water, 0);
   // Bridges are built in 3D, so they aren't painted on the ground.
-  const onGround = features.roads.filter((r) => !r.bridge);
+  // Tunnels run underground; only their portals show (tunnels.ts).
+  const onGround = features.roads.filter((r) => !r.bridge && !r.tunnel);
   const roads = onGround
     .filter((r) => r.kind === "road")
     .sort((a, b) => a.width - b.width);
@@ -98,12 +101,26 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
     m.lineWidth = Math.max(1, (r.width + 3) * k * mk);
     m.stroke();
   }
-  // Centre lines on the wider roads.
-  ctx.setLineDash([5 * k, 5 * k]);
-  for (const r of roads.filter((r) => r.width >= 7))
-    stroke(r, palette.roadLine, -r.width + 0.5);
+  // Centre lines, as on US streets: a double yellow line on main roads, a
+  // dashed yellow one on smaller through roads, none on side streets.
+  for (const r of roads.filter((r) => r.width >= 10)) {
+    stroke(r, palette.centreLine, -r.width + 0.9);
+    stroke(r, palette.road, -r.width + 0.3);
+  }
+  ctx.setLineDash([3 * k, 6 * k]);
+  for (const r of roads.filter((r) => r.width >= 8 && r.width < 10))
+    stroke(r, palette.centreLine, -r.width + 0.3);
   ctx.setLineDash([]);
-  paintCrosswalks(ctx, roads, k, px);
+  const junctions = findJunctions(roads);
+  // Markings stop at the junction box.
+  ctx.fillStyle = palette.road;
+  for (const j of junctions) {
+    const [x, y] = px(j.at);
+    ctx.beginPath();
+    ctx.arc(x, y, (j.widest / 2) * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  paintCrosswalks(ctx, junctions, k, px);
   for (const r of onGround.filter((r) => r.kind === "rail")) {
     stroke(r, palette.rail, 0);
     ctx.setLineDash([2 * k, 2 * k]);
@@ -120,19 +137,14 @@ export function paintMap(f: Frame, features: MapFeatures | null, size = 2048) {
   return { canvas, mask: m };
 }
 
+type Arm = { r: Road; at: Point; dir: Point };
+type Junction = { at: Point; arms: Arm[]; widest: number };
+
 /**
- * Zebra crossings where streets meet: on each street arm of a junction, a
- * band of stripes just outside the crossing street's curb.
+ * Where three or more street arms meet. OSM splits streets at junctions, so
+ * a junction is a point that several street ends or bends share.
  */
-function paintCrosswalks(
-  ctx: CanvasRenderingContext2D,
-  roads: Road[],
-  k: number,
-  px: (p: Point) => Point,
-) {
-  // OSM splits streets at junctions, so a junction is a point that several
-  // street ends or bends share.
-  type Arm = { r: Road; at: Point; dir: Point };
+function findJunctions(roads: Road[]): Junction[] {
   const junctions = new Map<string, Arm[]>();
   const key = ([x, z]: Point) => `${Math.round(x * 2)},${Math.round(z * 2)}`;
   const arm = (r: Road, i: number, j: number) => {
@@ -150,11 +162,28 @@ function paintCrosswalks(
       if (i < n - 1) arm(r, i, i + 1);
     }
   }
+  return [...junctions.values()]
+    .filter((arms) => arms.length >= 3)
+    .map((arms) => ({
+      at: arms[0].at,
+      arms,
+      widest: Math.max(...arms.map((a) => a.r.width)),
+    }));
+}
+
+/**
+ * Zebra crossings: on each street arm of a junction, a band of stripes just
+ * outside the crossing street's curb.
+ */
+function paintCrosswalks(
+  ctx: CanvasRenderingContext2D,
+  junctions: Junction[],
+  k: number,
+  px: (p: Point) => Point,
+) {
   ctx.save();
   ctx.fillStyle = palette.roadLine;
-  for (const arms of junctions.values()) {
-    if (arms.length < 3) continue;
-    const widest = Math.max(...arms.map((a) => a.r.width));
+  for (const { arms, widest } of junctions) {
     for (const { r, at, dir } of arms) {
       if (r.width < 5) continue;
       // The arm must be long enough to hold the band.
@@ -167,6 +196,29 @@ function paintCrosswalks(
         ctx.fillRect(0, s * k, 3 * k, 0.6 * k);
     }
   }
+  ctx.restore();
+}
+
+/** Soft random light and dark speckle over everything painted so far. */
+function grain(ctx: CanvasRenderingContext2D, size: number) {
+  const n = 256;
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = n;
+  const g = tile.getContext("2d")!;
+  const img = g.createImageData(n, n);
+  for (let i = 0; i < n * n; i++) {
+    const v = Math.random() < 0.5 ? 0 : 255;
+    img.data.set([v, v, v, Math.random() * 40], i * 4);
+  }
+  g.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  // Speckles about 1.5 m across at any texture size.
+  const cell = Math.max(2, Math.round(size / 1300));
+  const pattern = ctx.createPattern(tile, "repeat")!;
+  pattern.setTransform(new DOMMatrix().scale(cell));
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, size, size);
   ctx.restore();
 }
 

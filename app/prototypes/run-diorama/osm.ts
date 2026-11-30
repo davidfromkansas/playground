@@ -279,6 +279,9 @@ export function parseFeatures(
         el.geometry[0].lat === el.geometry[el.geometry.length - 1].lat &&
         el.geometry[0].lon === el.geometry[el.geometry.length - 1].lon;
       const bridge = !!t.bridge && t.bridge !== "no";
+      // A passage through a building stays on the street; real tunnels don't.
+      const tunnel =
+        !!t.tunnel && t.tunnel !== "no" && t.tunnel !== "building_passage";
       if (PIERS.has(t.man_made ?? "")) {
         const width = t.man_made === "pier" ? 5 : 7;
         if (closed) {
@@ -287,16 +290,17 @@ export function parseFeatures(
         } else out.piers!.push({ line, width });
       } else if (t.highway && !t.area) {
         if (PATHS.has(t.highway))
-          out.roads.push({ width: 2.2, kind: "path", line, bridge });
+          out.roads.push({ width: 2.2, kind: "path", line, bridge, tunnel });
         else if (ROAD_WIDTH[t.highway])
           out.roads.push({
             width: ROAD_WIDTH[t.highway],
             kind: "road",
             line,
             bridge,
+            tunnel,
           });
       } else if (t.railway && !closed) {
-        out.roads.push({ width: 4, kind: "rail", line, bridge });
+        out.roads.push({ width: 4, kind: "rail", line, bridge, tunnel });
       } else if (t.waterway && !closed) {
         out.waterways.push({
           width: t.waterway === "river" ? 18 : t.waterway === "canal" ? 10 : 4,

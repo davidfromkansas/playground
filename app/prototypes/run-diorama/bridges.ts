@@ -9,7 +9,7 @@ const SIDE = "#e9e4da";
 const RAIL = "#cfc9be";
 const UNDER = "#bdb7ad";
 const WALK = "#e4e0d6";
-const LINE = "#ffffff";
+const LINE = "#f2c230";
 const CABLE = "#f1ede4";
 
 type Span = {
@@ -937,7 +937,7 @@ export class Bridges {
               P(i, n0, b, h0 + 0.15),
               WALK,
             );
-          if (road.width >= 7 && i % 2 === 0) {
+          if (road.width >= 8 && i % 2 === 0) {
             const m: Point = [
               (L[i][0] + L[i + 1][0]) / 2,
               (L[i][1] + L[i + 1][1]) / 2,
