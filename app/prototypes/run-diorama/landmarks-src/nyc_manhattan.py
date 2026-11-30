@@ -1039,10 +1039,13 @@ def domino():
 
 def pier_a_park():
     """Pier A Park, Hoboken: a lawn oval on a 1950s pier with a paved loop path,
-    young trees, benches, the flagpole and the railings round the edge."""
+    benches, the flagpole and the railings round the edge. Photos: the London
+    planes are now mature and form a tall canopy over red brick paver paths
+    edged with grey granite."""
     deck = mat("pa-deck", "#a19a8d", 0.9)
     lawn = mat("pa-lawn", "#72a24f", 0.95)
-    path = mat("pa-path", "#d4cbbb", 0.95)
+    path = mat("pa-path", "#a06e5e", 0.95)
+    granite = mat("pa-granite", "#9c9a94", 0.9)
     rail = mat("pa-rail", "#3d4146", 0.5, 0.6)
     leaf = mat("pa-leaf", "#4f7c3a", 0.9)
     # x out into the Hudson (east); shore at x = -90.
@@ -1054,7 +1057,9 @@ def pier_a_park():
     lawn_oval.scale = (1.9, 1.0, 1.0)
     box(L - 10, 6, 0.25, at=(0, -W / 2 + 5, 2.0), material=path, name="promenade")
     box(L - 10, 6, 0.25, at=(0, W / 2 - 5, 2.0), material=path, name="promenade")
-    _trees([(-80 + i * 13, s * (W / 2 - 10), 2.0) for i in range(13) for s in (-1, 1)], 6, leaf)
+    for s in (-1, 1):
+        box(L - 10, 0.6, 0.7, at=(0, s * (W / 2 - 8.3), 2.0), material=granite, name="curb")
+    _trees([(-80 + i * 9, s * (W / 2 - 11.5), 2.0) for i in range(18) for s in (-1, 1)], 13, leaf, r=4.6)
     cyl(0.18, 18, at=(L / 2 - 8, 0, 2.0), material=mat("pa-pole", "#ececec", 0.4, 0.6), seg=6)
     box(3, 0.05, 1.8, at=(L / 2 - 6.4, 0, 18), material=mat("pa-flag", "#b22234", 0.7), name="flag")
     for i in range(12):
@@ -1066,7 +1071,7 @@ def hoboken_terminal():
     building on the Hudson with its arched slip openings, the Beaux-Arts
     waiting room behind, and the rebuilt 69 m steel clock tower carrying
     the LACKAWANNA letters."""
-    copper = mat("ht-copper", "#6e9f8b", 0.55, 0.35)
+    copper = mat("ht-copper", "#5d8c7a", 0.55, 0.35)
     copper_dark = mat("ht-copper-dark", "#4f7f6d", 0.6, 0.3)
     stone = mat("ht-stone", "#c8bfae", 0.85)
     glass = _glass("ht", "#3b4a52")
@@ -1075,40 +1080,43 @@ def hoboken_terminal():
     dock = mat("ht-dock", "#857d70", 0.9)
     # x along the river (north), y west; the river is at -y.
     L = 160.0
-    box(L, 30, 22, at=(0, -15, 0), material=copper, name="ferry-house")
+    # Photos from the river: a row of six great round-arched slip openings in a
+    # copper-green front with LACKAWANNA along the parapet, low hipped roofs,
+    # and the solid, dark brown clock tower (green top, four dials, spire).
+    box(L, 30, 20, at=(0, -15, 0), material=copper, name="ferry-house")
+    box(L - 4, 0.3, 17, at=(0, -30.1, 0), material=mat("ht-slip-dark", "#1f2624", 0.9), name="slip-shadow")
+    front = box(L, 1.6, 22, at=(0, -30.6, 0), material=copper, name="front")
     for i in range(6):
         x = -L / 2 + 14 + i * 26.4
-        a = box(16, 1.0, 14, at=(x, -30.2, 0), material=copper_dark, name="slip")
-        arc = cyl(8, 1.0, at=(0, 0, -0.5), material=copper_dark, seg=16)
-        arc.rotation_euler = (math.pi / 2, 0, 0)
-        arc.location = (x, -30.2, 14 - 0.2)
-        box(18, 4, 0.6, at=(x, -32, 14 + 8.5), material=copper, name="hood")
-        for k in range(5):
-            box(1.6, 0.2, 9, at=(x - 6 + k * 3, -30.8, 3), material=glass, name="slip-door")
-    # Ornamental copper parapets and the hipped roofs over each bay.
+        cut(front, arch_cutter(19, 17, 4, at=(x, -30.6, -0.1), pointed=False, axis="y"))
+        tube([(x + 9.8 * math.cos(t), -31.5, 7.6 + 9.8 * math.sin(t)) for t in [k / 12 * math.pi for k in range(13)]], 0.5, copper_dark, seg=4)
+    for i in range(7):
+        box(2.4, 2.2, 22, at=(-L / 2 + 0.8 + i * 26.4, -31.2, 0), material=copper_dark, name="pier")
+    box(L + 1, 2.4, 1.4, at=(0, -31, 22), material=copper_dark, name="cornice")
     for i in range(6):
         x = -L / 2 + 14 + i * 26.4
-        pyramid(24, 28, 8, at=(x, -15, 22), material=copper_dark)
-    box(L, 1.2, 2.4, at=(0, -30.6, 22), material=copper, name="parapet")
+        pyramid(24, 28, 3.5, at=(x, -15, 22), material=copper_dark)
     # Waiting room behind (west): stone with big arched windows and a skylit roof.
     box(70, 40, 18, at=(-20, 20, 0), material=stone, name="waiting-room")
     for i in range(5):
         box(6, 0.3, 10, at=(-46 + i * 13, 40.15, 5), material=glass, name="window")
     gable(70, 40, 6, at=(-20, 20, 18), material=copper_dark, name="roof")
-    # Clock tower: square steel lattice, clock faces and LACKAWANNA letters, at the south end.
+    # Clock tower at the south end.
+    brown = mat("ht-tower", "#62402f", 0.8)
     tx, ty = L / 2 - 10, -18
+    box(9, 9, 48, at=(tx, ty, 22), material=brown, name="tower")
     for sx in (-1, 1):
         for sy in (-1, 1):
-            box(0.8, 0.8, 62, at=(tx + sx * 4, ty + sy * 4, 22), material=frame, name="tower-leg")
-    for z in range(26, 84, 6):
-        box(8.8, 8.8, 0.4, at=(tx, ty, z), material=frame, name="tower-ring")
-    box(9, 9, 6, at=(tx, ty, 78), material=copper, name="clock-room")
-    for dx, dy in ((0, -4.6), (0, 4.6)):
-        dial = cyl(2.8, 0.2, at=(0, 0, -0.1), material=lit, seg=20)
-        dial.rotation_euler = (math.pi / 2, 0, 0)
-        dial.location = (tx + dx, ty + dy * 1.02, 81)
-    pyramid(10, 10, 7, at=(tx, ty, 84), material=copper_dark)
-    text("LACKAWANNA", 3.2, at=(tx - 8, -30.4 - 0.2, 26), material=lit, depth=0.4, face="y-")
+            box(1.2, 1.2, 48, at=(tx + sx * 4.2, ty + sy * 4.2, 22), material=mat("ht-tower-dark", "#4a2f22", 0.8), name="corner")
+    box(10, 10, 9, at=(tx, ty, 70), material=copper, name="clock-room")
+    for dx, dy, rx, rz in ((0, -5.1, math.pi / 2, 0), (0, 5.1, math.pi / 2, 0), (-5.1, 0, math.pi / 2, math.pi / 2), (5.1, 0, math.pi / 2, math.pi / 2)):
+        dial = cyl(3.0, 0.2, at=(0, 0, -0.1), material=lit, seg=20)
+        dial.rotation_euler = (rx, 0, rz)
+        dial.location = (tx + dx, ty + dy, 74.5)
+    box(11, 11, 1.2, at=(tx, ty, 79), material=copper_dark, name="clock-cornice")
+    box(7, 7, 4, at=(tx, ty, 80.2), material=copper, name="lantern")
+    pyramid(8, 8, 9, at=(tx, ty, 84.2), material=copper_dark)
+    text("LACKAWANNA", 3.2, at=(0, -32.4, 23.5), material=lit, depth=0.4, face="y-")
     # Ferry slips: piers into the river.
     for i in range(6):
         x = -L / 2 + 14 + i * 26.4
