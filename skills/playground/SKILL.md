@@ -10,8 +10,10 @@ Turn the idea after `/playground` into a working prototype in David's playground
 ## 1. Name it
 
 - If no idea was given, ask for one in a single short question.
-- Pick a short kebab-case slug from the idea (e.g. `fish-flock`). If David mentions an existing prototype by name, use its slug.
-- Tell David the slug in one line and carry on.
+- If David mentions an existing prototype by name, use its slug and skip naming.
+- Otherwise name it with the `naming` skill. If that skill isn't installed, read it from https://raw.githubusercontent.com/davidfromkansas/playground/main/skills/naming/SKILL.md. Prefer an original, suggestive name over a descriptive one, and check it doesn't match an existing folder in `app/prototypes/`.
+- The name becomes the `title` in `metadata.json`, its kebab-case form becomes the slug, and the plain description goes in `description`.
+- Tell David the name, slug and two runners-up in one short message, then carry on without waiting.
 
 ## 2. Set up `~/playground/<slug>`
 
