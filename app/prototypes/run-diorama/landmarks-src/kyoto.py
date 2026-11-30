@@ -112,12 +112,20 @@ def sanjo_ohashi():
     x runs east."""
     concrete = mat("sj-concrete", "#bdb6aa", 0.9)
     road = mat("sj-road", "#58554f", 0.95)
-    wood = mat("sj-wood", "#8a6a4a", 0.85)
+    wood = mat("sj-wood", "#6e5640", 0.85)
     bronze = mat("sj-bronze", "#5f6a52", 0.45, 0.6)
     stone = mat("sj-stone", "#a39d91", 0.9)
     L, W, z = 74.0, 15.5, 4.8
-    _bridge_deck(L, W, z, concrete, None, 5, stone)
+    _bridge_deck(L, W, z, wood, None, 5, None)
     box(L, 10.5, 0.12, at=(0, 0, z), material=road, name="road")
+    # Timber trestle bents every 7 m, four legs each on stone footings, with cross ties.
+    for k in range(1, 11):
+        x = -L / 2 + k * L / 11
+        for y in (-6.0, -2.0, 2.0, 6.0):
+            box(0.7, 0.7, 0.8, at=(x, y, 0), material=stone, name="footing")
+            box(0.55, 0.55, z - 1.2, at=(x, y, 0), material=wood, name="leg")
+        box(0.5, 13.0, 0.5, at=(x, 0, z - 2.6), material=wood, name="tie")
+        tube([(x, -6, 0.8), (x, 6, z - 1.4)], 0.18, wood, seg=4)
     for s in (-1, 1):
         box(L, 2.2, 0.2, at=(0, s * 6.5, z), material=mat("sj-walk", "#b8ad9a", 0.9), name="walk")
         for z_rail in (0.45, 0.95):

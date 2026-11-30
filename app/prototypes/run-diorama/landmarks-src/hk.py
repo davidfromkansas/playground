@@ -234,9 +234,9 @@ def hsbc_main_building():
     five tiers of suspension trusses ('coat hangers'); three bays step down
     from the tallest in the middle. Grey steel and glass; open plaza
     underneath. Front faces −y (Statue Square)."""
-    steel = mat("hsbc-steel", "#a4aaad", 0.45, 0.6)
-    steel_dk = mat("hsbc-steel-dk", "#7b8286", 0.5, 0.5)
-    glass = mat("hsbc-glass", "#6f7f88", 0.15, 0.45)
+    steel = mat("hsbc-steel", "#d5d9db", 0.45, 0.5)
+    steel_dk = mat("hsbc-steel-dk", "#a9b0b4", 0.5, 0.5)
+    glass = mat("hsbc-glass", "#8d9ba3", 0.15, 0.45)
     plaza = mat("hsbc-plaza", "#b9b6ae", 0.9)
     W, D = 72.0, 55.0
     # Bays across the front (x), each with its own height.
@@ -282,7 +282,7 @@ def bank_of_china_tower():
     """1990, I. M. Pei. 315 m roof, 367 m to the mast tips. A 52 m square split on
     its diagonals into four triangular shafts that stop at different heights,
     each ending in a sloped glass top; giant white X braces on every face."""
-    glass = mat("boc-glass", "#7d97ab", 0.12, 0.5)
+    glass = mat("boc-glass", "#8fb0c4", 0.12, 0.5)
     frame = mat("boc-frame", "#eceeed", 0.4, 0.4)
     stone = mat("boc-granite", "#a8a39c", 0.85)
     h = 26.0
@@ -323,6 +323,15 @@ def bank_of_china_tower():
             z = z1
     for (x, y), top in (((-h, -h), 230), ((h, -h), 178), ((h, h), 305), ((-h, h), 305)):
         box(1.4, 1.4, top - 6, at=(x, y, 0), material=frame, name="corner")
+    # X braces on the inner (diagonal) faces too, where a shaft rises above its neighbour.
+    for (a_, b_), top in quads:
+        for p, q in ((c, a_), (b_, c)):
+            z = 0.0
+            while z + 8 < top - 6:
+                z1 = min(z + 52.0, top - 6)
+                tube([(p[0], p[1], z), (q[0], q[1], z1)], 0.5, frame, seg=4, name="brace")
+                tube([(q[0], q[1], z), (p[0], p[1], z1)], 0.5, frame, seg=4, name="brace")
+                z = z1
     # Diagonal frame lines where the shafts meet.
     for (x, y), top in (((-h, -h), 128), ((h, -h), 178), ((h, h), 305), ((-h, h), 230)):
         tube([(x, y, top - 6), (0, 0, top + 10)], 0.45, frame, seg=4, name="ridge")
@@ -345,13 +354,13 @@ def m_plus():
     box(130, 100, 13, at=(0, 0, 7), material=louvre, name="podium")
     for i in range(65):
         x = -64 + i * 2
-        box(0.25, 100.4, 13, at=(x, 0, 7), material=louvre_dk, name="louvre")
+        box(0.25, 100.4, 12.2, at=(x, 0, 7), material=louvre_dk, name="louvre")
     box(130.4, 100.4, 0.6, at=(0, 0, 19.4), material=concrete, name="podium-roof")
     # The slab tower, set toward the back.
     box(110, 13, 46, at=(0, 12, 20), material=louvre, name="tower")
     for i in range(55):
         x = -54 + i * 2
-        box(0.25, 13.4, 46, at=(x, 12, 20), material=louvre_dk, name="louvre")
+        box(0.25, 13.4, 45.4, at=(x, 12, 20), material=louvre_dk, name="louvre")
     box(104, 0.3, 40, at=(0, 12 - 6.7, 23), material=screen, name="screen")
     box(110.4, 13.4, 0.6, at=(0, 12, 66), material=concrete, name="tower-roof")
 
