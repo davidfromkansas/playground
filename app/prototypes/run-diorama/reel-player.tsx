@@ -72,8 +72,15 @@ export function ReelPlayer({
     setVideo(null);
     setOpen(true);
     setNote("Finding the cities you've run in…");
-    const scenes = await cityScenes(runs, (d, n) =>
-      setNote(`Finding the cities you've run in… ${d} of ${n}`),
+    // ?reel=Kyoto,Amsterdam plays just those cities.
+    const only = new URLSearchParams(location.search)
+      .get("reel")
+      ?.split(",")
+      .filter(Boolean);
+    const scenes = await cityScenes(
+      runs,
+      (d, n) => setNote(`Finding the cities you've run in… ${d} of ${n}`),
+      only,
     );
     const canvas = screen.current;
     if (!canvas || stop.current || !scenes.length) {
@@ -225,7 +232,7 @@ export function ReelPlayer({
         )}
       </div>
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black">
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-black">
           <canvas
             ref={screen}
             width={W}

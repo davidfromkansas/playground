@@ -1151,6 +1151,8 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       // In the reel the ball stays easy to follow.
       this.runner.scale.setScalar(this.film ? Math.max(f, 0.55) : f);
       if (this.film) this.runner.visible = this.film.progress < 1;
+      // Close up, the wall of light would curtain the streets.
+      if (this.wall) this.wall.mesh.visible = !this.film;
     }
     if (
       !animating &&

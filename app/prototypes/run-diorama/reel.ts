@@ -94,6 +94,27 @@ async function placeAt(
   }
 }
 
+/** Names people would use: the town rather than its county, and so on. */
+function tidy(p: Place): Place {
+  const q = { ...p };
+  if (/Curry Village|Yosemite/.test(`${q.city}|${q.area}`)) {
+    q.area = q.city === "Yosemite" ? q.area : q.city;
+    q.city = "Yosemite";
+  } else if (
+    q.code === "cn" &&
+    /Shanghai/.test(q.state) &&
+    q.city !== "Shanghai"
+  ) {
+    q.area = q.area || q.city;
+    q.city = "Shanghai";
+  } else if (/County$/.test(q.city) && q.area) {
+    q.city = q.area;
+    q.area = "";
+  }
+  if (q.area === q.city) q.area = "";
+  return q;
+}
+
 /** Centre of a run's track, as [lat, lng]. */
 function middle(run: Run) {
   const pts = decodePolyline(run.polyline);
@@ -116,6 +137,7 @@ function middle(run: Run) {
 export async function cityScenes(
   runs: Run[],
   onProgress?: (done: number, total: number) => void,
+  only?: string[],
 ): Promise<Scene[]> {
   const cells = new Map<
     string,
@@ -140,9 +162,10 @@ export async function cityScenes(
       (d, g) => (g.run.date < d ? g.run.date : d),
       group[0].run.date,
     );
-    const place = await placeAt(pick.at[0], pick.at[1], cache);
+    const found = await placeAt(pick.at[0], pick.at[1], cache);
     onProgress?.(++done, groups.length);
-    if (!place || !place.city) continue;
+    if (!found || !found.city) continue;
+    const place = tidy(found);
     const k = `${place.city}|${place.code}`;
     const have = byCity.get(k);
     if (
@@ -156,6 +179,11 @@ export async function cityScenes(
       });
   }
   return [...byCity.values()]
+    .filter(
+      (c) =>
+        !only?.length ||
+        only.some((o) => c.place.city.toLowerCase().includes(o.toLowerCase())),
+    )
     .sort((a, b) => a.first.localeCompare(b.first))
     .map(({ run, place }) => ({ run, place, style: styleFor(place) }));
 }
