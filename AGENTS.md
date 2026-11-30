@@ -4,7 +4,7 @@ Run npm commands from this repository’s root. The personal website maintains t
 
 ## Local setup
 
-The owner starts work with the `/playground <idea>` skill. Whatever folder the agent was opened in, work happens in a dedicated local clone per prototype at `~/playground/<slug>`, where `<slug>` is the prototype's kebab-case folder name.
+The owner starts work with the `/playground <idea>` skill. Its source is `skills/playground/SKILL.md`, and new names come from `skills/naming/SKILL.md`. The README has the install command. Keep both files current when the skills change. Name new prototypes with the naming skill: an original `title`, its kebab-case slug, and the plain description in `description`. Whatever folder the agent was opened in, work happens in a dedicated local clone per prototype at `~/playground/<slug>`, where `<slug>` is the prototype's kebab-case folder name.
 
 - If `~/playground/<slug>` does not exist, clone `https://github.com/davidfromkansas/playground.git` into it.
 - If it exists, confirm its `origin` is this repository and its working tree is clean before touching it. Stop and ask if either check fails. Never delete or overwrite the folder.
@@ -52,6 +52,8 @@ Keep HOW_IT_WORKS.md current with every change. Include:
 
 - Keep implementation in its prototype folder, except shared foundation code and dedicated server endpoints in `app/api/<slug>/`. Never import another prototype. Keep page.tsx around 60 lines. Put shared types in types.ts, constants and mock data in data.ts, and pure logic in descriptively named modules testable without React. Give each meaningful UI component its own file.
 - Read the actual component source before using its props. Use installed components from components/ui and shared tokens such as bg-background, text-foreground, bg-card, bg-muted, text-muted-foreground, bg-primary and border-border. No hardcoded colors, hex values, or inline color styles. Extend semantic tokens centrally when needed.
+- Use UI SDK (`@ui-sdk/react` with `@ui-sdk/core`) only for custom interactive controls that components/ui does not cover, such as drag and drop, selectable grids, steppers or custom pickers. Never hand-roll keyboard, focus, selection, dismissal or ARIA logic for those controls. Keep components/ui for everything it already covers. Install the packages the first time a prototype needs them. Follow the `ui-sdk` skill in `.claude/skills/ui-sdk/` when using it, but style with this repository's semantic tokens instead of `web.css`. When the skill and this file disagree, this file wins. UI SDK is beta, so pin the exact version you install.
+- Before designing a new prototype or a major new screen, search Mobbin for two or three references to the closest real pattern when its tools are available (search_screens, search_flows or search_sections). Borrow layout, hierarchy and interaction ideas only. Never copy another product's branding, names, logos, illustrations or copy. Every rule in this file still wins. If Mobbin is unavailable or returns an error, say so in one line and continue without it.
 - Start with one centered column using max-w-2xl mx-auto. Add sidebars, splits, tabs, dashboards and charts only when requested or required for the controls below. Build only what the owner asked for. Use plain badges, functional icons, and concise copy. Remove captions that repeat labels.
 - Collect tunable parameters into a single panel. Define controls with a schema where practical. Include persistent settings, Reset and Randomize. Place desktop controls alongside the subject. Use a bottom sheet on mobile.
 - Support 375px screens, 44×44px touch targets, and visible touch alternatives for hover actions. Use accessible icon-only buttons on mobile with labels from sm upward. Wrap code blocks. Give media modals visible previous/next or swipe controls alongside keyboard navigation.
@@ -63,6 +65,17 @@ Keep HOW_IT_WORKS.md current with every change. Include:
 Call models only from server routes and keep credentials server-side. Include explicit constraints such as maximum columns and table width in any UI-generating system prompt. Use defensive CSS as a backup. Extract the first balanced JSON object from model output, respecting escaped strings and nested braces, parse defensively, and validate its shape. Wrap API handlers in try/catch and return meaningful status codes. Document which routes a public prototype needs and expose only those explicitly authorized operations.
 
 Wrap every localStorage read and write in try/catch. Load saved state on mount, validate the shape, and use per-prototype versioned keys. Preserve an in-memory fallback.
+
+## Analytics and monitoring (PostHog)
+
+PostHog is set up once in the shared foundation, so every prototype already gets page views, autocapture, web analytics, heatmaps, dead and rage clicks, web vitals, session replay (typing visible, passwords masked, canvas recorded), surveys, and client and server error tracking. Every event carries `prototype` (the slug) and `surface` (`public`, `private`, `login` or `other`). Do not initialize PostHog again or add another analytics tool.
+
+- Only the live site sends data. The token is set for Vercel Production only, and `posthogEnabledInBrowser()` in `lib/posthog-config.ts` also skips loopback hosts. Never add the token to preview, development or local env files.
+- Capture each prototype's few meaningful actions with `posthog.capture("<slug>_<action>", { ...properties })` from `posthog-js`, in snake_case, past tense, such as `fish-flock_school_spawned`. Skip actions autocapture already records, such as plain clicks.
+- Use feature flags for variants worth comparing: create the flag in PostHog, then read it with `useFeatureFlagEnabled` or `useFeatureFlagVariantKey` from `@posthog/react`. Prefix flag keys with the slug. Treat a missing flag as the default experience.
+- Capture handled errors with `posthog.captureException(error)` in client catch blocks and every `error.tsx`, and with `getPostHogServer()?.captureException(error)` from `lib/posthog-server.ts` in server code.
+- Trace every model call with PostHog LLM analytics: install `@posthog/ai` the first time a prototype calls a model, wrap the provider client with it using `getPostHogServer()`, and pass `posthogProperties: { prototype: "<slug>" }`. Document this in HOW_IT_WORKS.md under AI Usage.
+- Never put secrets, passwords or tokens in event properties.
 
 ## Images and workflow
 

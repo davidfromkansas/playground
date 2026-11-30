@@ -19,6 +19,7 @@ export async function middleware(req: NextRequest) {
   )
     return NextResponse.next();
   if (
+    path.startsWith("/ingest/") ||
     path.startsWith("/p/") ||
     path === "/login" ||
     path === "/api/auth" ||
