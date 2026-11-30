@@ -21,8 +21,8 @@ const MAP_W = 2048,
 
 /** Plasticine colours, a little chalky, as real modelling clay is. */
 const CLAY = {
-  ocean: "#5fa8d8",
-  shallows: "#8cc8e8",
+  ocean: "#79bfe9",
+  shallows: "#a9dcf3",
   land: ["#86bf5e", "#79b456", "#97c96a", "#a7c46a"],
   dry: "#e2c27c",
   ice: "#f3efe6",
@@ -125,11 +125,11 @@ export class ClayGlobe {
       sheenRoughness: 0.9,
       sheenColor: new THREE.Color(0xffffff),
       bumpMap: this.fingerprint,
-      bumpScale: 1.6,
+      bumpScale: 2.4,
       // Light glowing a little through the clay softens the shadows.
       emissive: new THREE.Color(0xffffff),
       emissiveMap: map,
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.2,
     });
     this.ball = new THREE.Mesh(geo, mat);
     this.ball.castShadow = this.ball.receiveShadow = true;

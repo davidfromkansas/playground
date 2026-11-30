@@ -127,7 +127,8 @@ export function RunGlobe({
                   c.runs.length === 1 ? pick(c.runs[0]) : setGallery(c)
                 }
               >
-                {name(c)}, {c.runs.length} runs
+                {name(c)},{" "}
+                {c.runs.length === 1 ? "1 run" : `${c.runs.length} runs`}
               </button>
             </li>
           ))}
@@ -160,7 +161,10 @@ function Gallery({
   close: () => void;
   pick: (run: Run) => void;
 }) {
-  const runs = city.runs.slice(0, 36);
+  // A ring holds up to 36 cards; older runs come a ring at a time.
+  const [page, setPage] = useState(0);
+  const pages = Math.ceil(city.runs.length / 36);
+  const runs = city.runs.slice(page * 36, page * 36 + 36);
   const [turn, setTurn] = useState(0);
   const drag = useRef<{ x: number; turn: number } | null>(null);
   const n = runs.length;
@@ -182,7 +186,7 @@ function Gallery({
   return (
     <div
       role="dialog"
-      aria-label={`${name(city)}: ${n} runs`}
+      aria-label={`${name(city)}: ${city.runs.length} runs`}
       className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#f6ead9]/85 backdrop-blur-sm dark:bg-[#1b1e2e]/85"
       onWheel={(e) =>
         setTurn((t) => t - Math.sign(e.deltaY || e.deltaX) * step)
@@ -200,8 +204,36 @@ function Gallery({
         {name(city)}
       </p>
       <p className="mb-6 text-sm text-[#7a5a44] dark:text-[#cbb9a5]">
-        {n} runs · drag to turn, pick one to open it
+        {city.runs.length} runs
+        {pages > 1 && ` · showing ${page * 36 + 1}–${page * 36 + n}`} · drag to
+        turn, pick one to open it
       </p>
+      {pages > 1 && (
+        <div className="mb-2 flex gap-2">
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={page === 0}
+            onClick={() => {
+              setPage((p) => p - 1);
+              setTurn(0);
+            }}
+          >
+            Newer
+          </Button>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={page >= pages - 1}
+            onClick={() => {
+              setPage((p) => p + 1);
+              setTurn(0);
+            }}
+          >
+            Older
+          </Button>
+        </div>
+      )}
       <div
         className="relative h-[300px] w-full touch-none select-none"
         style={{ perspective: 1100 }}
