@@ -559,9 +559,9 @@ def flatiron():
     """Flatiron Building (Daniel Burnham, 1902): 22 floors, 87 m, a triangle with
     a 58 m Fifth Avenue side, a 26.8 m base on 22nd Street and a rounded 2 m
     prow on 23rd; rusticated limestone base, terracotta shaft, heavy cornice."""
-    lime = mat("fi-limestone", "#d9cdb5", 0.85)
-    terra = mat("fi-terracotta", "#cdbb9a", 0.85)
-    shade = mat("fi-shade", "#b5a385", 0.85)
+    lime = mat("fi-limestone", "#e4d9c3", 0.85)
+    terra = mat("fi-terracotta", "#dccdb0", 0.85)
+    shade = mat("fi-shade", "#c2b08f", 0.85)
     glass = _glass("flatiron", "#38454f")
     copper = mat("fi-cornice", "#c9b997", 0.8)
     # x up Fifth Avenue (prow at +x); +y is west (Fifth Avenue side).
@@ -647,9 +647,12 @@ def empire_state():
     base filling the 129 × 57 m lot, setbacks to the 86th-floor observatory,
     the art-deco mooring mast to the 381 m roof and the antenna to 443 m, the
     top lit at night."""
-    lime = mat("es-limestone", "#c8c0ae", 0.85)
+    lime = mat("es-limestone", "#d6cebd", 0.85)
     shade = mat("es-shade", "#a9a190", 0.85)
-    strip = mat("es-strip", "#8f979d", 0.4, 0.7)
+    strip = mat("es-strip", "#a3a7a6", 0.4, 0.5)
+    # Photos: from any distance the faces read as pale limestone piers with
+    # narrow silver-grey window strips, not dark glass.
+    win_strip = mat("es-window-strip", "#7f878b", 0.4, 0.4)
     glass = _glass("empire", "#343e47")
     light = mat("es-crown", "#f4f1ea", 0.5, glow=2.2)
     antenna = mat("es-antenna", "#bfc4c8", 0.4, 0.7)
@@ -671,11 +674,11 @@ def empire_state():
         for i in range(n_w):
             x = -w / 2 + (i + 0.5) * w / n_w
             for s in (-1, 1):
-                box(1.4, 0.2, z1 - z0 - 2, at=(x, s * (d / 2 + 0.05), z0 + 1), material=strip if i % 2 else glass, name="stripe")
+                box(1.0, 0.2, z1 - z0 - 2, at=(x, s * (d / 2 + 0.05), z0 + 1), material=strip if i % 2 else win_strip, name="stripe")
         for i in range(n_d):
             y = -d / 2 + (i + 0.5) * d / n_d
             for s in (-1, 1):
-                box(0.2, 1.4, z1 - z0 - 2, at=(s * (w / 2 + 0.05), y, z0 + 1), material=strip if i % 2 else glass, name="stripe")
+                box(0.2, 1.0, z1 - z0 - 2, at=(s * (w / 2 + 0.05), y, z0 + 1), material=strip if i % 2 else win_strip, name="stripe")
     # The shaft's recessed corners and the slim wings on the long faces.
     for sx in (-1, 1):
         box(8, 49, 197, at=(sx * 26, 0, 123), material=lime, name="wing")
@@ -703,7 +706,7 @@ def vessel():
     """Vessel (Heatherwick Studio, 2019): a 46 m honeycomb of 154 interlocking
     flights of stairs and 80 landings, 15 m across at the base and 46 m at the
     top, clad underneath in copper-coloured steel."""
-    copper = mat("ve-copper", "#b87347", 0.35, 0.8)
+    copper = mat("ve-copper", "#a5643c", 0.35, 0.8)
     steel = mat("ve-steel", "#d6d0c7", 0.5, 0.3)
     plaza = mat("ve-plaza", "#c9c3b7", 0.9)
     leaf = mat("ve-leaf", "#4d7539", 0.9)
@@ -722,10 +725,14 @@ def vessel():
             for j in (i, (i - 1) % n) if k % 2 == 0 else (i, (i + 1) % n):
                 b = ring[k + 1][j]
                 # A flight of stairs: a flat copper underside with a steel top.
-                tube([a, b], 0.75, copper, seg=4, name="flight")
-                tube([(a[0], a[1], a[2] + 0.6), (b[0], b[1], b[2] + 0.6)], 0.35, steel, seg=4, name="rail")
+                # Photos: wide flights with copper undersides and bright
+                # balustrades; landings read as stacked zig-zag bands.
+                tube([a, b], 1.25, copper, seg=4, name="flight")
+                tube([(a[0], a[1], a[2] + 1.5), (b[0], b[1], b[2] + 1.5)], 0.3, steel, seg=4, name="rail")
         for p in ring[k + 1]:
-            cyl(1.2, 0.4, at=(p[0], p[1], p[2] - 0.2), material=copper, seg=6)
+            t = math.atan2(p[1], p[0])
+            box(2.6, 4.4, 0.6, at=(p[0], p[1], p[2] - 0.3), material=copper, rot=t, name="landing")
+            box(0.2, 4.4, 1.1, at=(p[0] + 1.2 * math.cos(t), p[1] + 1.2 * math.sin(t), p[2] + 0.3), material=steel, rot=t, name="landing-rail")
     _trees([(math.cos(t) * 34, math.sin(t) * 34, 0.3) for t in [i * math.pi / 6 for i in range(12)]], 8, leaf)
 
 
@@ -770,11 +777,11 @@ def grand_central():
     Street facade with three great arched windows between paired columns, the
     Glory of Commerce group with its 4 m Tiffany clock, the green copper roof
     over the Main Concourse, and the Park Avenue Viaduct round the building."""
-    stone = mat("gc-limestone", "#d8cfbd", 0.85)
+    stone = mat("gc-limestone", "#cfc5b0", 0.85)
     shade = mat("gc-shade", "#bcb19c", 0.85)
     copper = mat("gc-copper", "#6f9b88", 0.6, 0.3)
     glass = _glass("gc", "#3b4852")
-    glass_lit = mat("gc-window", "#e7c98f", 0.5, glow=0.6)
+    glass_lit = mat("gc-window", "#56676b", 0.3, 0.2, glow=0.1)  # photos: dark green-grey window grids by day
     clock = mat("gc-clock", "#f3e6c3", 0.4, glow=0.8)
     gilt = mat("gc-gilt", "#b7a26a", 0.5, 0.5)
     road = mat("gc-viaduct", "#6c6a66", 0.9)
@@ -829,10 +836,10 @@ def chrysler():
     crown of seven diminishing terraced arches pierced with triangular windows,
     lit white at night, ending in the needle spire."""
     brick = mat("ch-brick", "#dedad2", 0.85)
-    grey = mat("ch-grey", "#8f9396", 0.8)
-    steel = mat("ch-steel", "#e3e6ea", 0.2, 0.95)
-    glass = _glass("chrysler", "#3c4650")
-    lit = mat("ch-lit", "#f7f4e6", 0.4, glow=2.6)
+    grey = mat("ch-grey", "#a3a6a8", 0.8)
+    steel = mat("ch-steel", "#d9dde1", 0.25, 0.6)
+    glass = _glass("chrysler", "#56616a")
+    lit = mat("ch-lit", "#f7f4e6", 0.4, glow=1.4)
     # x crosstown along 42nd Street (Lexington at +x); y uptown.
     tiers = [
         (62, 60, 0, 60),      # base to the 16th floor
@@ -852,8 +859,9 @@ def chrysler():
         for i in range(n_w):
             x = -w / 2 + (i + 0.5) * w / n_w
             for s in (-1, 1):
-                box(1.6, 0.15, z1 - z0 - 2, at=(x, s * (d / 2 + 0.1), z0 + 1), material=glass, name="windows")
-                box(0.15, 1.6, z1 - z0 - 2, at=(s * (w / 2 + 0.1), x * d / w, z0 + 1), material=glass, name="windows")
+                # Photos: white brick reads first, the window strips are slim.
+                box(1.1, 0.15, z1 - z0 - 2, at=(x, s * (d / 2 + 0.1), z0 + 1), material=glass, name="windows")
+                box(0.15, 1.1, z1 - z0 - 2, at=(s * (w / 2 + 0.1), x * d / w, z0 + 1), material=glass, name="windows")
     # Corner urns (radiator caps) on the 31st-floor setback.
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -877,7 +885,7 @@ def chrysler():
                     a = w / 2 * math.cos(u)
                     b = h * 0.9 * math.sin(u)
                     pts.append((a, s * (w / 2 + 0.3), z + h * 0.6 + b) if axis == "x" else (s * (w / 2 + 0.3), a, z + h * 0.6 + b))
-                tube(pts, 0.35, steel, seg=4, name="arch")
+                tube(pts, 0.6, steel, seg=4, name="arch")
                 # Triangular windows radiating in the arch.
                 for m in range(5):
                     u = (m + 0.5) / 5 * math.pi
