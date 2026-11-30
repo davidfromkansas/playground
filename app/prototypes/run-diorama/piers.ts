@@ -18,7 +18,12 @@ const PILE_GAP = 5;
 export function pierMesh(
   piers: Pier[],
   y: (x: number, z: number) => number,
+  size: number,
 ): THREE.Group | null {
+  // Only what stands on the model: map data runs past the square's edge,
+  // and out there it would float in the air.
+  const half = size / 2;
+  const inside = ([x, z]: Point) => Math.abs(x) <= half && Math.abs(z) <= half;
   const decks: THREE.BufferGeometry[] = [];
   const bodies: THREE.BufferGeometry[] = [];
   const piles: THREE.BufferGeometry[] = [];
@@ -52,6 +57,7 @@ export function pierMesh(
   };
   for (const p of piers) {
     if (p.ring && p.ring.length >= 3) {
+      if (!p.ring.every(inside)) continue;
       const low = Math.min(...p.ring.map(([x, z]) => y(x, z)));
       const top = low + 0.8 + FREEBOARD;
       decks.push(prism(p.ring, top - SLAB, top));
@@ -62,7 +68,7 @@ export function pierMesh(
         const [ax, az] = p.line[i - 1],
           [bx, bz] = p.line[i];
         const len = Math.hypot(bx - ax, bz - az);
-        if (len < 0.5) continue;
+        if (len < 0.5 || !inside([ax, az]) || !inside([bx, bz])) continue;
         const low = Math.min(y(ax, az), y(bx, bz));
         const top = low + 0.8 + FREEBOARD;
         const box = (y0: number, y1: number, w: number) =>

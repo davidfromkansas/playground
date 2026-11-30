@@ -207,14 +207,14 @@ function grain(ctx: CanvasRenderingContext2D, size: number) {
   const g = tile.getContext("2d")!;
   const img = g.createImageData(n, n);
   for (let i = 0; i < n * n; i++) {
-    const v = Math.random() < 0.5 ? 0 : 255;
-    img.data.set([v, v, v, Math.random() * 40], i * 4);
+    const v = Math.random() < 0.5 ? 40 : 230;
+    img.data.set([v, v, v, Math.random() * 22], i * 4);
   }
   g.putImageData(img, 0, 0);
   ctx.save();
   ctx.imageSmoothingEnabled = true;
-  // Speckles about 1.5 m across at any texture size.
-  const cell = Math.max(2, Math.round(size / 1300));
+  // Soft blotches about 3 m across at any texture size.
+  const cell = Math.max(3, Math.round(size / 650));
   const pattern = ctx.createPattern(tile, "repeat")!;
   pattern.setTransform(new DOMMatrix().scale(cell));
   ctx.fillStyle = pattern;

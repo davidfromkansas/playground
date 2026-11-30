@@ -301,7 +301,7 @@ export function parseFeatures(
           });
       } else if (t.railway && !closed) {
         out.roads.push({ width: 4, kind: "rail", line, bridge, tunnel });
-      } else if (t.waterway && !closed) {
+      } else if (t.waterway && !closed && !t.tunnel) {
         out.waterways.push({
           width: t.waterway === "river" ? 18 : t.waterway === "canal" ? 10 : 4,
           kind: "road",

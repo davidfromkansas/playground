@@ -174,6 +174,7 @@ export class LiveWater {
       .getContext("2d")!
       .getImageData(0, 0, maskCanvas.width, maskCanvas.height).data;
     const wet: number[] = [];
+    const dry: number[] = [];
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         z = pos.getZ(i);
@@ -188,9 +189,14 @@ export class LiveWater {
           Math.floor((z / f.size + 0.5) * maskCanvas.height),
         );
       if (md[(v * maskCanvas.width + u) * 4] > 200) wet.push(h);
+      else dry.push(i);
     }
     wet.sort((a, b) => a - b);
     this.level = wet.length ? wet[Math.floor(wet.length / 2)] : 0.8;
+    // Off the water, the sheet must not climb the shore: where land rises
+    // steeply (a sea wall, a pier, a hillside) the swells would otherwise
+    // throw spikes up through the blurred edge of the water shape.
+    for (const i of dry) pos.setY(i, Math.min(pos.getY(i), this.level));
     const col = (c: string) => new THREE.Color(c);
     this.material = new THREE.ShaderMaterial({
       transparent: true,

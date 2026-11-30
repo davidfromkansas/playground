@@ -236,7 +236,11 @@ function baseTags(layer: string, p: Record<string, unknown>): Tags | null {
   const cls = String(p.class ?? ""),
     sub = String(p.subtype ?? "");
   if (layer === "water") {
-    if (["river", "stream", "canal"].includes(cls)) return { waterway: cls };
+    if (["river", "stream", "canal"].includes(cls))
+      // Piped underground (a culvert): nothing shows on the surface.
+      return /culvert|tunnel|underground/.test(text(p)) || Number(p.level) < 0
+        ? null
+        : { waterway: cls };
     return { natural: "water" };
   }
   if (layer === "land") {

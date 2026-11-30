@@ -8,7 +8,7 @@ import { heightAt } from "./elevation";
 import { blocked, paintMap } from "./map-texture";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
 import { tunnelPortals } from "./tunnels";
-import { hash, pointInRing } from "./geo";
+import { hash, pointInRing, ringArea } from "./geo";
 import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
@@ -34,7 +34,7 @@ const WORLD = 100;
 /** Buildings and trees are slightly oversized so they read at diorama scale. */
 const PROP_SCALE = 1.4;
 const MAX_TREES = 7000;
-const MAX_BUILDINGS = 9000;
+const MAX_BUILDINGS = 20000;
 const DRAW_MS = 7000;
 const HOLD_MS = 2500;
 
@@ -384,6 +384,15 @@ export class DioramaScene {
         if (i < 0 || j < 0 || i >= wet.width || j >= wet.height) return false;
         return wetPx[(j * wet.width + i) * 4] > 128;
       };
+      // Dense old cities (Amsterdam, Kyoto) map tens of thousands of
+      // buildings. Over the cap, drop the smallest (sheds, kiosks) rather
+      // than whatever happens to come last, which left whole districts bare.
+      if (features.buildings.length > MAX_BUILDINGS)
+        features.buildings = features.buildings
+          .map((b) => ({ b, a: Math.abs(ringArea(b.ring)) }))
+          .sort((p, q) => q.a - p.a)
+          .slice(0, MAX_BUILDINGS)
+          .map((p) => p.b);
       // Mapped bridge towers and anchorages are drawn by the bridges, so the
       // same outlines aren't drawn again as buildings.
       const supports = features.bridgeParts?.supports ?? [];
@@ -414,7 +423,7 @@ export class DioramaScene {
         this.water.setWeather(this.sky?.wind ?? null, this.sky?.cloud ?? 0);
         this.root.add(this.water.mesh);
       }
-      const piers = pierMesh(features.piers ?? [], y);
+      const piers = pierMesh(features.piers ?? [], y, f.size);
       if (piers) this.root.add(piers);
       this.buildingsMesh = this.buildings(features.buildings, y);
       if (this.buildingsMesh) this.root.add(this.buildingsMesh);
