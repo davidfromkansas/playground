@@ -50,6 +50,7 @@ import {
 
 /** The model is built in meters, then scaled so the square is this many units wide. */
 const WORLD = 100;
+const ARROWS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 /** Buildings and trees are slightly oversized so they read at diorama scale. */
 const PROP_SCALE = 1.4;
 const MAX_TREES = 7000;
@@ -243,6 +244,9 @@ export class DioramaScene {
     this.controls.maxZoom = 6;
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
+    window.addEventListener("keydown", this.onKey);
+    window.addEventListener("keyup", this.onKey);
+    window.addEventListener("blur", this.dropKeys);
     // Multisampled, so edges stay crisp through the post passes.
     this.composer = new EffectComposer(
       this.renderer,
@@ -1149,6 +1153,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Drawn over everything, so buildings never hide the run (David, Dec 1).
     m.depthTest = false;
     m.depthWrite = false;
+    // In the see-through pass (still fully opaque), so it draws after the
+    // water and other see-through layers too, not under them.
+    m.transparent = true;
     // Thinner also sits lower, keeping the same small gap above the street.
     const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.routeShrink = this.routeShrink;
@@ -1332,6 +1339,7 @@ void main() {
         emissive: palette.route,
         emissiveIntensity: 0.25,
         depthTest: false,
+        transparent: true,
       }),
     );
     this.runner.renderOrder = 12;
@@ -1368,6 +1376,66 @@ void main() {
     this.root.add(tube, this.wall.mesh, this.runner, ...this.pins);
   }
 
+  /** Arrow keys held down, for sliding the view across the city on desktop. */
+  private keys = new Set<string>();
+  private keyAt = 0;
+
+  private onKey = (e: KeyboardEvent) => {
+    if (!ARROWS.has(e.key)) return;
+    if (e.type === "keyup") return void this.keys.delete(e.key);
+    const el = e.target as HTMLElement | null;
+    if (
+      !this.shown ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      el?.closest?.("input, textarea, select, [contenteditable='true']")
+    )
+      return;
+    e.preventDefault();
+    // A key skips the opening shot, like a tap does.
+    if (this.intro) this.endIntro();
+    if (!this.keys.size) this.keyAt = performance.now();
+    this.keys.add(e.key);
+    this.dirty = true;
+  };
+
+  private dropKeys = () => this.keys.clear();
+
+  /**
+   * Slides the camera and its target together across the ground: left and
+   * right along the screen, up and down into and out of the scene. Speed
+   * follows the zoom, so a press crosses about half the view per second.
+   */
+  private keyPan(now: number) {
+    const dt = Math.min(0.1, (now - this.keyAt) / 1000);
+    this.keyAt = now;
+    if (!this.keys.size || dt <= 0) return;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(
+      this.camera.quaternion,
+    );
+    right.y = 0;
+    right.normalize();
+    const ahead = new THREE.Vector3(-right.z, 0, right.x);
+    const move = new THREE.Vector3();
+    if (this.keys.has("ArrowLeft")) move.sub(right);
+    if (this.keys.has("ArrowRight")) move.add(right);
+    if (this.keys.has("ArrowUp")) move.sub(ahead);
+    if (this.keys.has("ArrowDown")) move.add(ahead);
+    if (!move.lengthSq()) return;
+    const view = (this.camera.right - this.camera.left) / this.camera.zoom;
+    move.normalize().multiplyScalar(view * 0.5 * dt);
+    // Keep the centre of the view over the diorama.
+    const t = this.controls.target;
+    const lim = WORLD * 0.55;
+    const nx = THREE.MathUtils.clamp(t.x + move.x, -lim, lim),
+      nz = THREE.MathUtils.clamp(t.z + move.z, -lim, lim);
+    move.set(nx - t.x, 0, nz - t.z);
+    t.add(move);
+    this.camera.position.add(move);
+    this.dirty = true;
+  }
+
   /** Off screen the diorama stops drawing, leaving the GPU to the globe. */
   private shown = true;
   set active(v: boolean) {
@@ -1380,7 +1448,10 @@ void main() {
     if (!this.shown && !this.film) return;
     if (this.intro) this.introShot(now);
     if (this.film) this.onBeforeFrame?.(now);
-    else this.controls.update();
+    else {
+      this.keyPan(now);
+      this.controls.update();
+    }
     this.google?.update();
     if (this.water && !this.reduced) {
       this.water.update(now);
@@ -1815,6 +1886,9 @@ void main() {
     this.clear();
     this.weather?.dispose();
     this.controls.dispose();
+    window.removeEventListener("keydown", this.onKey);
+    window.removeEventListener("keyup", this.onKey);
+    window.removeEventListener("blur", this.dropKeys);
     this.composer.dispose();
     this.renderer.dispose();
   }
