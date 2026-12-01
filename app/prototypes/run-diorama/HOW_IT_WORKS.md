@@ -105,7 +105,10 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 
 ## A living city
 
-Every diorama comes alive on its own, SimCity style, placed from the map data so no city needs hand work (`life.ts`, one instanced mesh per kind, moved on the CPU each frame; about 0.15 ms per frame in total; paused under reduced motion):
+Every diorama comes alive on its own, SimCity style, placed from the map data so no city needs hand work (`life.ts`, one instanced mesh per model, moved on the CPU each frame; about 0.15 ms per frame in total; paused under reduced motion).
+
+The models are playful, game-style toys built in Blender (`landmarks-src/props.py`, run with the same `bpy` venv as the landmarks) into one file, `public/run-diorama/props.glb` (21 models, about 1 MB): sedan, hatchback, SUV, taxi, pickup, van, city bus and box truck; speedboat, sailboat, yacht, tugboat and ferry; a train cab and carriage; a person (body and legs, so the legs can step); a gull; an airliner; a hot-air balloon; a factory chimney. `props.ts` loads it once (the scene starts the fetch as it opens) and bakes each model into one geometry with per-vertex colour plus three flags: `paint` (Blender material "paint": tinted by each instance's colour, so a red car keeps black tyres), `glow` (materials named `glow_*`: lamps and windows that light up after dark through a shared `nightGlow` uniform, which the bloom picks up) and `flap` (the gull's wings). All props share one material (`propMaterial`), and `Fleet` keeps one instanced mesh per variant. If the map is ready before the models, the moving life joins a moment later.
+
 
 - **Boats** (up to 26, 14 on phones) on open water found in the water mask: motorboats, sailboats and, on wide water, ferries. Each looks ahead and steers toward open water when land is coming, bobs and rolls, and trails a soft white wake.
 - **Trains** on rail lines: rail pieces inside the square are joined end to end, and the longest (up to 6) each carry a 3–6 carriage train with a cab at both ends. It rides bridge decks at their height, stops at the end of the line for 3 s and heads back.
@@ -113,7 +116,7 @@ Every diorama comes alive on its own, SimCity style, placed from the map data so
 - **Birds**: 2–3 flocks circling and banking, wings flapping in the vertex shader; white gulls when a flock flies over water, dark birds inland. They roost at night.
 - **Factory chimneys**: the largest industrial areas (up to 6) get a banded brick chimney puffing steam that rises, swells and leans downwind with the run's wind.
 - **Sky**: an airliner crosses every 45 s (blinking light at night), and on calm days a striped hot-air balloon drifts downwind across the square.
-- **Cars** (`traffic.ts`) switch on headlights and tail lights after dark, which the bloom makes glow.
+- **Cars** (`traffic.ts`) are a weighted mix of the eight vehicles (buses and trucks only on roads 8 m and wider), with headlights and tail lights that glow after dark.
 - **Trees sway**: the crown material bends each tree downwind in rolling gusts (phase follows position along the wind, so neighbours move together); strength follows the run-hour wind speed.
 
 ## Ambient sound
@@ -223,6 +226,7 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
 - `life.ts` — boats, trains, people, birds, chimneys, plane and balloon.
+- `props.ts` — loads the Blender-made models (`public/run-diorama/props.glb`, built by `landmarks-src/props.py`), their shared material and `Fleet`.
 - `ambience.ts`, `use-ambience.ts`, `sound-toggle.tsx` — ambient sound and its mute button.
 - `strava-bar.tsx` — the small Strava connect button.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.

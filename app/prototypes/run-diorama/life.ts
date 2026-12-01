@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { lowMemory } from "./device";
 import { hash } from "./geo";
 import { pointInRing } from "./geo";
+import { Fleet, propMaterial, unit, type Props } from "./props";
 import type { Area, Point, Road } from "./types";
 
 /**
@@ -26,18 +26,22 @@ export class CityLife {
     y: (x: number, z: number) => number;
     size: number;
     isWater: (x: number, z: number) => boolean;
+    /** The Blender-made models (props.glb). */
+    props: Props;
   }) {
-    const { roads, areas, y, size, isWater } = opts;
+    const { roads, areas, y, size, isWater, props } = opts;
+    const mat = (this.material = propMaterial());
+    this.birdMaterial = propMaterial({ flap: this.time });
     // Bigger cutouts get bigger figures so they still read from afar.
     const grow = Math.max(1, size / 1200);
-    const boats = new Boats(size, y, isWater, grow);
-    const trains = new Trains(roads, y, size, grow);
-    const people = new People(roads, y, size, grow);
-    const birds = new Birds(size, y, isWater, grow);
+    const boats = new Boats(size, y, isWater, grow, props, mat);
+    const trains = new Trains(roads, y, size, grow, props, mat);
+    const people = new People(roads, y, size, grow, props, mat);
+    const birds = new Birds(size, y, isWater, grow, props, this.birdMaterial);
     this.people = people;
     this.birds = birds;
-    this.smoke = new Smoke(areas, y, size, grow);
-    this.air = new Aircraft(size, y);
+    this.smoke = new Smoke(areas, y, size, grow, props, mat);
+    this.air = new Aircraft(size, y, props, mat);
     for (const p of [boats, trains, people, birds, this.smoke, this.air]) {
       this.parts.push(p);
       if (p.mesh) this.group.add(p.mesh);
@@ -61,6 +65,8 @@ export class CityLife {
     this.air.setNight(v);
   }
 
+  private material: THREE.Material;
+  private birdMaterial: THREE.Material;
   private people: People;
   private birds: Birds;
   private smoke: Smoke;
@@ -81,43 +87,14 @@ export class CityLife {
 
   dispose() {
     for (const p of this.parts) p.dispose();
+    this.material.dispose();
+    this.birdMaterial.dispose();
   }
 }
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
 /* ------------------------------------------------------------------ */
-
-/** Gives a geometry one flat vertex colour (white lets the instance colour through). */
-function paint(g: THREE.BufferGeometry, c: string | number) {
-  const col = new THREE.Color(c);
-  const n = g.attributes.position.count;
-  const a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) a.set([col.r, col.g, col.b], i * 3);
-  g.setAttribute("color", new THREE.BufferAttribute(a, 3));
-  return g;
-}
-
-function merged(parts: THREE.BufferGeometry[]) {
-  // Only positions and colours: normals are rebuilt flat, which suits toys.
-  const flat = parts.map((p) => {
-    const g = p.index ? p.toNonIndexed() : p;
-    for (const name of Object.keys(g.attributes))
-      if (name !== "position" && name !== "color") g.deleteAttribute(name);
-    return g;
-  });
-  const g = mergeGeometries(flat)!;
-  parts.forEach((p) => p.dispose());
-  g.computeVertexNormals();
-  return g;
-}
-
-const toyMaterial = () =>
-  new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.55,
-    metalness: 0.05,
-  });
 
 /** A polyline with running lengths, for moving things along it. */
 type Track = {
@@ -183,123 +160,17 @@ const HULLS = [
   "#2b3440",
 ];
 
-/** Motorboat: pointed hull, cabin and a dark windscreen. Length ~1 along +x. */
-function motorboat() {
-  const hull = new THREE.CylinderGeometry(0.5, 0.42, 0.28, 3, 1)
-    .rotateY(Math.PI / 6)
-    .scale(1, 1, 0.5)
-    .translate(0.22, 0.14, 0);
-  const stern = new THREE.BoxGeometry(0.6, 0.28, 0.5).translate(-0.2, 0.14, 0);
-  const cabin = new THREE.BoxGeometry(0.34, 0.2, 0.34).translate(
-    -0.12,
-    0.38,
-    0,
-  );
-  const glass = new THREE.BoxGeometry(0.06, 0.14, 0.3)
-    .rotateZ(-0.5)
-    .translate(0.07, 0.36, 0);
-  return merged([
-    paint(hull, 0xffffff),
-    paint(stern, 0xffffff),
-    paint(cabin, "#f6f2ea"),
-    paint(glass, "#28323c"),
-  ]);
-}
-
-/** Sailboat: slim hull, mast and two white sails. */
-function sailboat() {
-  const hull = new THREE.CylinderGeometry(0.5, 0.38, 0.22, 3, 1)
-    .rotateY(Math.PI / 6)
-    .scale(1, 1, 0.4)
-    .translate(0.2, 0.11, 0);
-  const stern = new THREE.BoxGeometry(0.55, 0.22, 0.4).translate(
-    -0.18,
-    0.11,
-    0,
-  );
-  const mast = new THREE.CylinderGeometry(0.02, 0.02, 1.2, 4).translate(
-    0.05,
-    0.8,
-    0,
-  );
-  const sail = (x0: number, x1: number, top: number) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(
-        [
-          x0,
-          0.28,
-          0,
-          x1,
-          0.28,
-          0,
-          x0,
-          top,
-          0,
-          x1,
-          0.28,
-          0,
-          x0,
-          0.28,
-          0,
-          x0,
-          top,
-          0,
-        ],
-        3,
-      ),
-    );
-    return g;
-  };
-  return merged([
-    paint(hull, 0xffffff),
-    paint(stern, 0xffffff),
-    paint(mast, "#b9b4aa"),
-    paint(sail(0.03, -0.42, 1.35), "#fbfaf6"),
-    paint(sail(0.07, 0.42, 1.15), "#f1efe8"),
-  ]);
-}
-
-/** Ferry or barge: long flat hull with a two-deck house and a funnel. */
-function ferry() {
-  const hull = new THREE.BoxGeometry(1, 0.2, 0.32).translate(0, 0.1, 0);
-  const bow = new THREE.CylinderGeometry(0.16, 0.16, 0.2, 3)
-    .rotateY(Math.PI / 6)
-    .scale(0.9, 1, 1)
-    .translate(0.5, 0.1, 0);
-  const deck1 = new THREE.BoxGeometry(0.62, 0.12, 0.28).translate(
-    -0.04,
-    0.26,
-    0,
-  );
-  const deck2 = new THREE.BoxGeometry(0.38, 0.1, 0.24).translate(
-    -0.02,
-    0.37,
-    0,
-  );
-  const band = new THREE.BoxGeometry(0.63, 0.035, 0.285).translate(
-    -0.04,
-    0.28,
-    0,
-  );
-  const funnel = new THREE.CylinderGeometry(0.035, 0.04, 0.12, 6).translate(
-    -0.12,
-    0.48,
-    0,
-  );
-  return merged([
-    paint(hull, 0xffffff),
-    paint(bow, 0xffffff),
-    paint(deck1, "#f7f5ee"),
-    paint(band, "#2a3440"),
-    paint(deck2, "#f7f5ee"),
-    paint(funnel, "#d8443a"),
-  ]);
-}
+/** Boat kinds, in props order; the ferry only sails wide water. */
+const BOAT_KINDS = [
+  { id: "boat_speed", len: 10, speed: 12 },
+  { id: "boat_sail", len: 12, speed: 5 },
+  { id: "boat_yacht", len: 18, speed: 7 },
+  { id: "boat_tug", len: 15, speed: 6 },
+  { id: "boat_ferry", len: 46, speed: 7 },
+] as const;
 
 type Boat = {
-  kind: 0 | 1 | 2;
+  kind: number;
   x: number;
   z: number;
   heading: number;
@@ -316,7 +187,7 @@ class Boats {
   count = 0;
   share = 0;
   private boats: Boat[] = [];
-  private meshes: THREE.InstancedMesh[];
+  private fleet: Fleet;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -328,6 +199,8 @@ class Boats {
     private y: (x: number, z: number) => number,
     private isWater: (x: number, z: number) => boolean,
     grow: number,
+    props: Props,
+    mat: THREE.Material,
   ) {
     const half = size / 2 - 8;
     // Open water: wet here and a boat length or two around.
@@ -354,13 +227,11 @@ class Boats {
     for (let i = 0; i < n && wet.length; i++) {
       const [x, z] = wet[Math.floor(hash(i, 41) * wet.length)];
       const r = hash(i, 7);
-      // Ferries only on wide water; sailboats like the open bays.
+      // Ferries only on wide water; the rest mixed, small craft commonest.
       const big = roomy(x, z, 60 * grow);
-      const kind: Boat["kind"] = big && r < 0.18 ? 2 : r < 0.55 ? 0 : 1;
-      const len =
-        (kind === 2 ? 46 : kind === 0 ? 13 : 11) *
-        grow *
-        (0.85 + hash(i, 9) * 0.3);
+      const kind =
+        big && r < 0.16 ? 4 : r < 0.4 ? 0 : r < 0.68 ? 1 : r < 0.85 ? 2 : 3;
+      const len = BOAT_KINDS[kind].len * grow * (0.85 + hash(i, 9) * 0.3);
       const heading = hash(i, 3) * Math.PI * 2;
       this.boats.push({
         kind,
@@ -369,9 +240,7 @@ class Boats {
         heading,
         want: heading,
         speed:
-          (kind === 2 ? 7 : kind === 0 ? 11 : 5) *
-          (0.7 + 0.5 * hash(i, 8)) *
-          Math.sqrt(grow),
+          BOAT_KINDS[kind].speed * (0.7 + 0.5 * hash(i, 8)) * Math.sqrt(grow),
         len,
         phase: hash(i, 11) * 10,
       });
@@ -379,27 +248,25 @@ class Boats {
     // Drop any that landed on a sliver of land.
     this.boats = this.boats.filter((b) => isWater(b.x, b.z));
     this.count = this.boats.length;
-    const mat = toyMaterial();
-    const geos = [motorboat(), sailboat(), ferry()];
-    this.meshes = geos.map((g, kind) => {
-      const list = this.boats.filter((b) => b.kind === kind);
-      const im = new THREE.InstancedMesh(g, mat, Math.max(1, list.length));
-      im.count = list.length;
-      const c = new THREE.Color();
-      list.forEach((b, k) =>
-        im.setColorAt(
-          k,
-          c.set(
-            kind === 2
-              ? "#ffffff"
-              : HULLS[Math.floor(hash(k, kind + 13) * HULLS.length)],
-          ),
+    this.fleet = new Fleet(
+      BOAT_KINDS.map((k) => unit(props[k.id])),
+      this.boats.map((b) => b.kind),
+      mat,
+    );
+    const c = new THREE.Color();
+    this.boats.forEach((b, k) =>
+      this.fleet.setColor(
+        k,
+        c.set(
+          b.kind === 3
+            ? "#d8392f"
+            : b.kind === 4
+              ? "#2f6fc0"
+              : HULLS[Math.floor(hash(k, b.kind + 13) * HULLS.length)],
         ),
-      );
-      im.frustumCulled = false;
-      this.mesh.add(im);
-      return im;
-    });
+      ),
+    );
+    this.mesh.add(this.fleet.group);
     // A soft white wake fanning out behind each boat.
     const wakeGeo = new THREE.PlaneGeometry(1, 1)
       .rotateX(-Math.PI / 2)
@@ -439,7 +306,6 @@ class Boats {
   }
 
   update(t: number, dt: number) {
-    const counters = [0, 0, 0];
     this.boats.forEach((b, w) => {
       // Look ahead: if land is coming, swing toward open water.
       const look = b.len * 1.6 + b.speed * 1.5;
@@ -483,13 +349,13 @@ class Boats {
       const pitch = Math.sin(t * 1.1 + b.phase) * 0.025;
       this.e.set(roll, -b.heading, pitch, "YXZ");
       this.q.setFromEuler(this.e);
-      const k = counters[b.kind]++;
+      // Hulls sit a little into the water.
       this.m.compose(
-        this.v.set(b.x, ground + bob + this.size / 900, b.z),
+        this.v.set(b.x, ground + bob + this.size / 1400 - b.len * 0.03, b.z),
         this.q,
         this.s.setScalar(b.len),
       );
-      this.meshes[b.kind].setMatrixAt(k, this.m);
+      this.fleet.setMatrix(w, this.m);
       // The wake trails from the stern, longer for faster boats.
       this.q.setFromAxisAngle(UP, -b.heading);
       this.m.compose(
@@ -503,13 +369,12 @@ class Boats {
       );
       this.wakes.setMatrixAt(w, this.m);
     });
-    for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+    this.fleet.commit();
     this.wakes.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
-    for (const m of this.meshes) m.geometry.dispose();
-    (this.meshes[0].material as THREE.Material).dispose();
+    this.fleet.dispose(true);
     this.wakes.geometry.dispose();
     (this.wakes.material as THREE.Material).dispose();
   }
@@ -527,30 +392,6 @@ const LIVERIES = [
   "#3d8a5a",
   "#9aa3ad",
 ];
-
-/** One carriage, 1 long along +x: body, roof, window band and wheels. */
-function carriage(front: boolean) {
-  const body = new THREE.BoxGeometry(0.94, 0.2, 0.2).translate(0, 0.16, 0);
-  const roof = new THREE.BoxGeometry(0.92, 0.04, 0.17).translate(0, 0.28, 0);
-  const band = new THREE.BoxGeometry(0.86, 0.06, 0.205).translate(0, 0.19, 0);
-  const under = new THREE.BoxGeometry(0.86, 0.06, 0.15).translate(0, 0.04, 0);
-  const parts = [
-    paint(body, 0xffffff),
-    paint(roof, "#9aa1a8"),
-    paint(band, "#26303a"),
-    paint(under, "#33373c"),
-  ];
-  if (front) {
-    const nose = new THREE.BoxGeometry(0.1, 0.18, 0.2).translate(0.5, 0.16, 0);
-    const glass = new THREE.BoxGeometry(0.02, 0.07, 0.17).translate(
-      0.555,
-      0.2,
-      0,
-    );
-    parts.push(paint(nose, 0xffffff), paint(glass, "#1f262d"));
-  }
-  return merged(parts);
-}
 
 type Train = {
   track: Track;
@@ -583,6 +424,8 @@ class Trains {
     private y: (x: number, z: number) => number,
     size: number,
     grow: number,
+    props: Props,
+    mat: THREE.Material,
   ) {
     const half = size / 2 - 4;
     const inside = ([x, z]: Point) => Math.abs(x) < half && Math.abs(z) < half;
@@ -664,15 +507,14 @@ class Trains {
       });
     });
     const total = this.trains.reduce((a, tr) => a + tr.cars, 0);
-    const mat = toyMaterial();
     // Two cabs per train (one at each end), the rest plain carriages.
     this.heads = new THREE.InstancedMesh(
-      carriage(true),
+      unit(props.train_cab),
       mat,
       Math.max(1, this.trains.length * 2),
     );
     this.bodies = new THREE.InstancedMesh(
-      carriage(false),
+      unit(props.train_car),
       mat,
       Math.max(1, total),
     );
@@ -744,7 +586,6 @@ class Trains {
   dispose() {
     this.heads.geometry.dispose();
     this.bodies.geometry.dispose();
-    (this.heads.material as THREE.Material).dispose();
   }
 }
 
@@ -763,25 +604,17 @@ const CLOTHES = [
   "#8a5cc2",
   "#f08fb0",
 ];
-const SKIN = ["#f1c9a5", "#d9a37a", "#a86f4c", "#6e4630"];
-
-/** A tiny figure, 1 tall: legs, body, head. Legs are a separate mesh to step. */
-function figure() {
-  const body = new THREE.CylinderGeometry(0.15, 0.17, 0.42, 6).translate(
-    0,
-    0.66,
-    0,
-  );
-  const head = new THREE.IcosahedronGeometry(0.12, 1).translate(0, 0.98, 0);
-  return merged([paint(body, 0xffffff), paint(head, "#e9c2a0")]);
-}
-function legs() {
-  const l = new THREE.BoxGeometry(0.09, 0.45, 0.09);
-  return merged([
-    paint(l.clone().translate(0, 0.225, 0.07), "#3a3f47"),
-    paint(l.translate(0, 0.225, -0.07), "#3a3f47"),
-  ]);
-}
+const PANTS = [
+  "#2f3a4a",
+  "#3b4f73",
+  "#5a4a3a",
+  "#2b2b2e",
+  "#c9b79a",
+  "#6b7f5a",
+];
+/** The person model's height and hip height, in meters. */
+const PERSON_H = 1.8;
+const HIP = 0.88;
 
 type Walker = {
   track: Track;
@@ -811,6 +644,8 @@ class People {
     private y: (x: number, z: number) => number,
     size: number,
     grow: number,
+    props: Props,
+    mat: THREE.Material,
   ) {
     // Drawn larger than life (like the cars) so they read at diorama scale.
     this.scale = 4.2 * Math.sqrt(grow);
@@ -866,14 +701,15 @@ class People {
         });
       }
     }
-    const mat = toyMaterial();
+    // Models are 1.8 m tall; scaled to 1 here. Legs pivot at the hip.
+    const k = 1 / PERSON_H;
     this.bodies = new THREE.InstancedMesh(
-      figure(),
+      props.person_body.clone().scale(k, k, k),
       mat,
       Math.max(1, this.walkers.length),
     );
     this.legs = new THREE.InstancedMesh(
-      legs(),
+      props.person_legs.clone().translate(0, -HIP, 0).scale(k, k, k),
       mat,
       Math.max(1, this.walkers.length),
     );
@@ -886,11 +722,7 @@ class People {
       );
       this.legs.setColorAt(
         k,
-        c.set(
-          hash(k, 37) < 0.6
-            ? "#ffffff"
-            : SKIN[Math.floor(hash(k, 38) * SKIN.length)],
-        ),
+        c.set(PANTS[Math.floor(hash(k, 37) * PANTS.length)]),
       );
     });
     for (const m of [this.bodies, this.legs]) {
@@ -939,7 +771,11 @@ class People {
       // Legs swing by tilting about the hip, alternating each step.
       this.e.set(0, yaw, Math.sin(step) * 0.35, "YXZ");
       this.q.setFromEuler(this.e);
-      this.m.compose(this.v.set(x, gy + bob, z), this.q, this.s);
+      this.m.compose(
+        this.v.set(x, gy + bob + (HIP / PERSON_H) * this.scale, z),
+        this.q,
+        this.s,
+      );
       this.legs.setMatrixAt(k, this.m);
     });
     this.bodies.instanceMatrix.needsUpdate = true;
@@ -949,32 +785,12 @@ class People {
   dispose() {
     this.bodies.geometry.dispose();
     this.legs.geometry.dispose();
-    (this.bodies.material as THREE.Material).dispose();
   }
 }
 
 /* ------------------------------------------------------------------ */
 /* Birds                                                               */
 /* ------------------------------------------------------------------ */
-
-/** A bird with two wings whose tips flap in the vertex shader (span 1 along z). */
-function birdGeometry() {
-  const g = new THREE.BufferGeometry();
-  // Body diamond plus a wing each side; `flap` marks how far out a vertex is.
-  const pos = [
-    // left wing
-    0.12, 0, 0, -0.1, 0, 0, 0.0, 0, 0.5,
-    // right wing
-    -0.1, 0, 0, 0.12, 0, 0, 0.0, 0, -0.5,
-    // body
-    0.2, 0, 0, -0.18, 0.02, 0.04, -0.18, 0.02, -0.04,
-  ];
-  const flap = [0, 0, 1, 0, 0, 1, 0, 0, 0];
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("flap", new THREE.Float32BufferAttribute(flap, 1));
-  g.computeVertexNormals();
-  return g;
-}
 
 type Flock = {
   cx: number;
@@ -995,21 +811,20 @@ class Birds {
   private v = new THREE.Vector3();
   private s = new THREE.Vector3();
   private span: number;
-  private uTime = { value: 0 };
 
   constructor(
     size: number,
     private y: (x: number, z: number) => number,
     isWater: (x: number, z: number) => boolean,
     grow: number,
+    props: Props,
+    mat: THREE.Material,
   ) {
     this.span = 7 * Math.sqrt(grow) * Math.max(1, size / 2000);
     const n = lowMemory ? 2 : 3;
-    let seaside = false;
     for (let i = 0; i < n; i++) {
       const cx = (hash(i, 51) - 0.5) * size * 0.6,
         cz = (hash(i, 52) - 0.5) * size * 0.6;
-      if (isWater(cx, cz)) seaside = true;
       const count = 5 + Math.floor(hash(i, 53) * 6);
       this.flocks.push({
         cx,
@@ -1027,12 +842,6 @@ class Birds {
       });
     }
     const total = this.flocks.reduce((a, f) => a + f.birds.length, 0);
-    // Gulls by the water, darker birds inland.
-    const mat = new THREE.MeshStandardMaterial({
-      color: seaside ? "#f3f3ef" : "#3b3a40",
-      roughness: 0.8,
-      side: THREE.DoubleSide,
-    });
     const flapAttr = new THREE.InstancedBufferAttribute(
       new Float32Array(Math.max(1, total)),
       1,
@@ -1040,19 +849,8 @@ class Birds {
     let j = 0;
     for (const f of this.flocks)
       for (const b of f.birds) flapAttr.setX(j++, b.flap);
-    mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = this.uTime;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          "#include <common>",
-          "#include <common>\nattribute float flap;\nattribute float phase;\nuniform float uTime;",
-        )
-        .replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\n transformed.y += flap * sin(uTime * 9.0 + phase) * 0.35;",
-        );
-    };
-    const geo = birdGeometry();
+    // The gull model spans 1.44 m wingtip to wingtip; scaled to 1.
+    const geo = props.bird.clone().scale(1 / 1.44, 1 / 1.44, 1 / 1.44);
     geo.setAttribute("phase", flapAttr);
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, total));
     this.mesh.count = total;
@@ -1061,7 +859,6 @@ class Birds {
   }
 
   update(t: number) {
-    this.uTime.value = t;
     let k = 0;
     for (const f of this.flocks) {
       const a0 = t * f.speed + f.phase;
@@ -1095,7 +892,6 @@ class Birds {
 
   dispose() {
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
   }
 }
 
@@ -1131,6 +927,8 @@ class Smoke {
     y: (x: number, z: number) => number,
     size: number,
     grow: number,
+    props: Props,
+    mat: THREE.Material,
   ) {
     this.scale = 4 * grow;
     const half = size / 2 - 20;
@@ -1175,7 +973,7 @@ class Smoke {
       }),
     );
     const geo = new THREE.IcosahedronGeometry(1, 2);
-    const mat = new THREE.MeshStandardMaterial({
+    const puff = new THREE.MeshStandardMaterial({
       color: "#f1f2f4",
       roughness: 1,
       transparent: true,
@@ -1184,30 +982,16 @@ class Smoke {
     });
     this.mesh = new THREE.InstancedMesh(
       geo,
-      mat,
+      puff,
       Math.max(1, this.stacks.length * this.per),
     );
     this.mesh.count = this.stacks.length * this.per;
     this.mesh.frustumCulled = false;
     // A brick chimney under each plume, red-and-white banded at the top.
     if (this.stacks.length) {
-      const stack = merged([
-        paint(
-          new THREE.CylinderGeometry(0.75, 1, 1, 10).translate(0, 0.5, 0),
-          "#9b4a36",
-        ),
-        paint(
-          new THREE.CylinderGeometry(0.77, 0.79, 0.06, 10).translate(0, 0.9, 0),
-          "#f4f1ea",
-        ),
-        paint(
-          new THREE.CylinderGeometry(0.78, 0.8, 0.06, 10).translate(0, 0.8, 0),
-          "#c83a2e",
-        ),
-      ]);
       this.chimneys = new THREE.InstancedMesh(
-        stack,
-        toyMaterial(),
+        props.chimney.clone(),
+        mat,
         this.stacks.length,
       );
       const m = new THREE.Matrix4();
@@ -1217,7 +1001,7 @@ class Smoke {
         m.compose(
           new THREE.Vector3(st.x, ground, st.z),
           new THREE.Quaternion(),
-          new THREE.Vector3(2.2 * grow, h, 2.2 * grow),
+          new THREE.Vector3(4.4 * grow, h, 4.4 * grow),
         );
         this.chimneys!.setMatrixAt(i, m);
       });
@@ -1258,73 +1042,12 @@ class Smoke {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
     this.chimneys?.geometry.dispose();
-    (this.chimneys?.material as THREE.Material | undefined)?.dispose();
   }
 }
 
 /* ------------------------------------------------------------------ */
 /* Aircraft                                                            */
 /* ------------------------------------------------------------------ */
-
-/** A small airliner, 1 long along +x. */
-function airliner() {
-  const body = new THREE.CylinderGeometry(0.05, 0.045, 1, 8).rotateZ(
-    Math.PI / 2,
-  );
-  const nose = new THREE.SphereGeometry(0.05, 8, 6)
-    .scale(1.6, 1, 1)
-    .translate(0.5, 0, 0);
-  const wing = new THREE.BoxGeometry(0.22, 0.012, 1).translate(0.02, -0.01, 0);
-  const tail = new THREE.BoxGeometry(0.12, 0.012, 0.36).translate(
-    -0.44,
-    0.02,
-    0,
-  );
-  const fin = new THREE.BoxGeometry(0.14, 0.18, 0.012).translate(-0.44, 0.1, 0);
-  return merged([
-    paint(body, "#f5f6f7"),
-    paint(nose, "#f5f6f7"),
-    paint(wing, "#c9cdd2"),
-    paint(tail, "#c9cdd2"),
-    paint(fin, "#2f6fb8"),
-  ]);
-}
-
-/** A hot-air balloon, 1 tall: striped envelope and a basket. */
-function balloon() {
-  const parts: THREE.BufferGeometry[] = [];
-  const stripes = [
-    "#e84a3c",
-    "#f2c14e",
-    "#3d8fe0",
-    "#ffffff",
-    "#37b37e",
-    "#f07f2e",
-  ];
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const g = new THREE.SphereGeometry(
-      0.34,
-      2,
-      10,
-      (i / n) * Math.PI * 2,
-      (Math.PI * 2) / n,
-      0,
-      Math.PI * 0.78,
-    )
-      .scale(1, 1.15, 1)
-      .translate(0, 0.62, 0);
-    parts.push(paint(g, stripes[i % stripes.length]));
-  }
-  const neck = new THREE.CylinderGeometry(0.1, 0.06, 0.14, 8).translate(
-    0,
-    0.27,
-    0,
-  );
-  const basket = new THREE.BoxGeometry(0.1, 0.08, 0.1).translate(0, 0.04, 0);
-  parts.push(paint(neck, "#e84a3c"), paint(basket, "#8a5a32"));
-  return merged(parts);
-}
 
 /**
  * An airliner crossing high over the square every so often (with blinking
@@ -1343,9 +1066,10 @@ class Aircraft {
   constructor(
     private size: number,
     private y: (x: number, z: number) => number,
+    props: Props,
+    mat: THREE.Material,
   ) {
-    const mat = toyMaterial();
-    this.plane = new THREE.Mesh(airliner(), mat);
+    this.plane = new THREE.Mesh(unit(props.plane), mat);
     this.plane.scale.setScalar(size * 0.035);
     this.blink = new THREE.Mesh(
       new THREE.SphereGeometry(0.03, 6, 4).translate(0.02, 0, 0.5),
@@ -1355,7 +1079,7 @@ class Aircraft {
       }),
     );
     this.plane.add(this.blink);
-    this.balloon = new THREE.Mesh(balloon(), mat);
+    this.balloon = new THREE.Mesh(unit(props.balloon, "y"), mat);
     this.balloon.scale.setScalar(size * 0.04);
     this.bx = (hash(size, 81) - 0.5) * size * 0.5;
     this.bz = (hash(size, 82) - 0.5) * size * 0.5;
@@ -1417,6 +1141,5 @@ class Aircraft {
     this.balloon.geometry.dispose();
     this.blink.geometry.dispose();
     (this.blink.material as THREE.Material).dispose();
-    (this.plane.material as THREE.Material).dispose();
   }
 }

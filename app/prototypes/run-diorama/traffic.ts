@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { hash } from "./geo";
+import { Fleet, type Props } from "./props";
 import type { Point, Road } from "./types";
 
 const CAR_COLORS = [
@@ -25,46 +25,34 @@ type Lane = {
   road?: Road;
   start: number;
 };
-type Car = { lane: Lane; at: number; speed: number; dir: 1 | -1 };
+type Car = {
+  lane: Lane;
+  at: number;
+  speed: number;
+  dir: 1 | -1;
+  kind: number;
+};
 
-/** A toy car: body, cabin and dark windows, in one geometry with colours. */
-function carGeometry() {
-  const body = new THREE.BoxGeometry(4.4, 1.0, 1.9).translate(0, 0.75, 0);
-  const cabin = new THREE.BoxGeometry(2.3, 0.85, 1.7).translate(-0.2, 1.65, 0);
-  const paint = (g: THREE.BufferGeometry, c: number) => {
-    const n = g.attributes.position.count;
-    g.setAttribute(
-      "color",
-      new THREE.Float32BufferAttribute(new Array(n * 3).fill(c), 3),
-    );
-    return g;
-  };
-  // White here lets each car's instance colour show; the cabin stays darker.
-  return mergeGeometries([paint(body, 1), paint(cabin, 0.55)])!;
-}
+/** Vehicle models and how common each is; big ones only on wide roads. */
+const KINDS = [
+  { id: "car_sedan", weight: 25, wide: false },
+  { id: "car_hatch", weight: 18, wide: false },
+  { id: "car_suv", weight: 15, wide: false },
+  { id: "car_taxi", weight: 9, wide: false },
+  { id: "car_pickup", weight: 8, wide: false },
+  { id: "car_van", weight: 8, wide: false },
+  { id: "car_bus", weight: 5, wide: true },
+  { id: "car_truck", weight: 6, wide: true },
+] as const;
 
-/** Headlights and tail lights, shown after dark (bloom makes them glow). */
-function lightGeometry() {
-  const lamp = (x: number, z: number, c: number[]) => {
-    const g = new THREE.BoxGeometry(0.12, 0.28, 0.42).translate(x, 0.85, z);
-    const n = g.attributes.position.count;
-    g.setAttribute(
-      "color",
-      new THREE.Float32BufferAttribute(
-        Array.from({ length: n }, () => c).flat(),
-        3,
-      ),
-    );
-    return g;
-  };
-  const head = [3.2, 2.9, 2.2],
-    tail = [2.6, 0.12, 0.08];
-  return mergeGeometries([
-    lamp(2.2, 0.6, head),
-    lamp(2.2, -0.6, head),
-    lamp(-2.2, 0.62, tail),
-    lamp(-2.2, -0.62, tail),
-  ])!;
+function pickKind(r: number, wide: boolean) {
+  const list = KINDS.map((k, i) => ({ ...k, i })).filter(
+    (k) => wide || !k.wide,
+  );
+  const total = list.reduce((a, k) => a + k.weight, 0);
+  let x = r * total;
+  for (const k of list) if ((x -= k.weight) < 0) return k.i;
+  return 0;
 }
 
 /**
@@ -72,7 +60,9 @@ function lightGeometry() {
  * frame. Each car keeps to the right of its street and turns back at the end.
  */
 export class Traffic {
-  readonly mesh: THREE.InstancedMesh;
+  /** Every vehicle model, one instanced mesh each. */
+  readonly mesh: THREE.Group;
+  private fleet: Fleet;
   private cars: Car[] = [];
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -80,12 +70,13 @@ export class Traffic {
   private s = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
   private up = new THREE.Vector3(0, 1, 0);
   private last = 0;
-  private lights: THREE.InstancedMesh;
 
   constructor(
     roads: Road[],
     private y: (x: number, z: number) => number,
     size: number,
+    props: Props,
+    material: THREE.Material,
   ) {
     const lanes: Lane[] = [];
     const half = size / 2 - 6;
@@ -135,41 +126,26 @@ export class Traffic {
           at: r * lane.length,
           speed: 8 + hash(r, 7) * 9,
           dir: hash(lane.length, k) < 0.5 ? 1 : -1,
+          // Buses and trucks keep to roads of 8 m and wider.
+          kind: pickKind(hash(i, 97), lane.offset >= 2),
         });
       }
     }
-    this.mesh = new THREE.InstancedMesh(
-      carGeometry(),
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.45,
-        metalness: 0.1,
-      }),
-      Math.max(1, this.cars.length),
+    // The props' own geometry is shared; Fleet doesn't dispose it.
+    this.fleet = new Fleet(
+      KINDS.map((k) => props[k.id]),
+      this.cars.map((c) => c.kind),
+      material,
     );
-    this.mesh.count = this.cars.length;
-    this.lights = new THREE.InstancedMesh(
-      lightGeometry(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-      Math.max(1, this.cars.length),
-    );
-    this.lights.count = this.cars.length;
-    this.lights.visible = false;
-    this.lights.frustumCulled = this.mesh.frustumCulled = false;
-    this.mesh.add(this.lights);
+    this.mesh = this.fleet.group;
     const c = new THREE.Color();
-    this.cars.forEach((car, k) =>
-      this.mesh.setColorAt(
+    this.cars.forEach((_, k) =>
+      this.fleet.setColor(
         k,
         c.set(CAR_COLORS[Math.floor(hash(k, 3) * CAR_COLORS.length)]),
       ),
     );
     this.update(0);
-  }
-
-  /** 0 by day, 1 at night: headlights come on at dusk. */
-  setNight(v: number) {
-    this.lights.visible = v > 0.35;
   }
 
   /** Moves the cars to time `now` (ms). */
@@ -205,17 +181,12 @@ export class Traffic {
           (h[lane.start + i] - h[lane.start + i - 1]) * t
         : this.y(x, z);
       this.m.compose(this.v.set(x, y, z), this.q, this.s);
-      this.mesh.setMatrixAt(k, this.m);
-      if (this.lights.visible) this.lights.setMatrixAt(k, this.m);
+      this.fleet.setMatrix(k, this.m);
     });
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.lights.visible) this.lights.instanceMatrix.needsUpdate = true;
+    this.fleet.commit();
   }
 
   dispose() {
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-    this.lights.geometry.dispose();
-    (this.lights.material as THREE.Material).dispose();
+    // Geometry belongs to the shared props; the material to the scene.
   }
 }

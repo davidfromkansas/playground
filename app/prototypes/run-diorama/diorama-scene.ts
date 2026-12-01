@@ -28,6 +28,13 @@ import {
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
 import { CityLife } from "./life";
+import {
+  loadProps,
+  nightGlow,
+  propMaterial,
+  propsNow,
+  type Props,
+} from "./props";
 import type { Soundscape } from "./ambience";
 import { Bridges } from "./bridges";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -118,6 +125,9 @@ export class DioramaScene {
   private traffic?: Traffic;
   /** Boats, trains, walkers and birds. */
   private life?: CityLife;
+  private trafficMaterial?: THREE.Material;
+  /** Bumped on every clear, so models that finish loading late skip an old build. */
+  private lifeGen = 0;
   /** Seconds, for the trees swaying in the wind. */
   private sway = {
     time: { value: 0 },
@@ -188,6 +198,8 @@ export class DioramaScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Start fetching the moving-life models straight away.
+    loadProps().catch(() => {});
     // For poking at the scene from devtools while tuning.
     (window as unknown as { __diorama?: unknown }).__diorama = this;
 
@@ -345,7 +357,7 @@ export class DioramaScene {
   private setGlow(v: number) {
     this.glow.value = v;
     this.life?.setNight(v);
-    this.traffic?.setNight(v);
+    nightGlow.value = v;
     this.soundscape();
     this.bloom.strength = 0.7 * v;
     this.bloom.enabled = v > 0.05;
@@ -513,19 +525,40 @@ export class DioramaScene {
       );
       this.root.add(this.bridges.group);
       this.root.add(tunnelPortals(features.roads, y, f.size));
-      this.traffic = new Traffic(features.roads, y, f.size);
-      this.root.add(this.traffic.mesh);
-      this.traffic.setNight(this.glow.value);
-      this.life = new CityLife({
-        roads: features.roads,
-        areas: features.areas,
-        y,
-        size: f.size,
-        isWater,
-      });
-      this.life.setNight(this.glow.value);
-      if (this.sky) this.life.setWind(this.sky.wind);
-      this.root.add(this.life.group);
+      // Cars, boats, trains and people use the Blender-made models; they
+      // join as soon as those have loaded (usually before the map has).
+      const spawn = (props: Props) => {
+        this.trafficMaterial = propMaterial();
+        this.traffic = new Traffic(
+          features.roads,
+          y,
+          f.size,
+          props,
+          this.trafficMaterial,
+        );
+        this.root.add(this.traffic.mesh);
+        this.life = new CityLife({
+          roads: features.roads,
+          areas: features.areas,
+          y,
+          size: f.size,
+          isWater,
+          props,
+        });
+        this.life.setNight(this.glow.value);
+        if (this.sky) this.life.setWind(this.sky.wind);
+        this.root.add(this.life.group);
+        this.soundscape();
+        this.dirty = true;
+      };
+      const props = propsNow();
+      if (props) spawn(props);
+      else {
+        const gen = this.lifeGen;
+        loadProps()
+          .then((p) => gen === this.lifeGen && spawn(p))
+          .catch((e) => console.warn("Run Diorama: props failed to load", e));
+      }
       if (wet) {
         this.water = new LiveWater(f, wet, y);
         this.water.setSun(this.sun.position);
@@ -1599,7 +1632,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.google?.dispose();
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
+    this.lifeGen++;
     if (this.traffic) this.root.remove(this.traffic.mesh);
+    this.trafficMaterial?.dispose();
+    this.trafficMaterial = undefined;
     if (this.life) this.root.remove(this.life.group);
     this.life?.dispose();
     this.life = undefined;
