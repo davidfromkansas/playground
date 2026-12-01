@@ -66,10 +66,10 @@ export const palette = {
   tankLegs: "#4a4542",
   glassDark: "#6fa3cf",
   glassLight: "#cde6f7",
-  // Hot pink: a colour no city is painted in, so the run reads at once.
-  route: "#ff2d95",
+  // Strava orange (David, Dec 1).
+  route: "#fc4c02",
   /** Dark rim drawn round the route line. */
-  routeEdge: "#2a0a1c",
+  routeEdge: "#2a1004",
   runner: "#ffffff",
   start: "#2fb36b",
   finish: "#1f1f1f",
