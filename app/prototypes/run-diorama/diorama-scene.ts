@@ -27,6 +27,15 @@ import {
 } from "./landmarks";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
+import { CityLife } from "./life";
+import {
+  loadProps,
+  nightGlow,
+  propMaterial,
+  propsNow,
+  type Props,
+} from "./props";
+import type { Soundscape } from "./ambience";
 import { Bridges } from "./bridges";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { WeatherFx } from "./weather-fx";
@@ -41,6 +50,7 @@ import {
 
 /** The model is built in meters, then scaled so the square is this many units wide. */
 const WORLD = 100;
+const ARROWS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 /** Buildings and trees are slightly oversized so they read at diorama scale. */
 const PROP_SCALE = 1.4;
 const MAX_TREES = 7000;
@@ -54,6 +64,8 @@ const NO_FEATURES = {
   waterways: [],
 };
 const HOLD_MS = 2500;
+/** How long the finished line takes to rise to the top of the wall. */
+const RISE_MS = 1100;
 /** The opening shot: chase the ball as the route draws, then pull back. */
 const CHASE_MS = 8000;
 const PULL_MS = 2200;
@@ -89,6 +101,13 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   /** How far the route tube is pulled in toward its centre line, in meters. */
   private routeShrink = { value: 0 };
+  /** How far the finished line has risen toward the top of the wall. */
+  private routeLift = { value: 0 };
+  private wallHeight = 0;
+  /** When the route last finished drawing, to time its rise. */
+  private drawnAt?: number;
+  /** The route's soft ground shadow (a child of the tube). */
+  private routeShadow?: THREE.Mesh;
   /** How far the dark rim stands out from the line. */
   private routeEdge = { value: 0 };
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
@@ -114,6 +133,17 @@ export class DioramaScene {
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
   private traffic?: Traffic;
+  /** Boats, trains, walkers and birds. */
+  private life?: CityLife;
+  private trafficMaterial?: THREE.Material;
+  /** Bumped on every clear, so models that finish loading late skip an old build. */
+  private lifeGen = 0;
+  /** Seconds, for the trees swaying in the wind. */
+  private sway = {
+    time: { value: 0 },
+    wind: { value: 0.6 },
+    dir: { value: new THREE.Vector2(1, 0) },
+  };
   private bridges?: Bridges;
   /** What the toy buildings were built from, to rebuild them from Google's scan. */
   private toy?: {
@@ -122,6 +152,25 @@ export class DioramaScene {
   };
   /** Receives Google's required data credits while photoreal tiles show. */
   onCredits: (text: string) => void = () => {};
+  /** Called when what the square sounds like changes (new build or weather). */
+  onSoundscape: (mix: Soundscape) => void = () => {};
+  private counts = { buildings: 0, trees: 0 };
+  private soundscape() {
+    const sky = this.sky;
+    const size = this.frameSize || 1000;
+    // Per square kilometre, so big and small cutouts compare fairly.
+    const km2 = (size / 1000) ** 2;
+    this.onSoundscape({
+      city: Math.min(1, this.counts.buildings / km2 / 900),
+      water: this.life?.wet ?? 0,
+      green: Math.min(1, this.counts.trees / km2 / 1200),
+      night: this.glow.value,
+      rain: sky ? Math.min(1, sky.rain / 2 + sky.snow / 2) : 0,
+      wind: sky ? Math.hypot(...sky.wind) : 8,
+      trains: this.life?.trains ?? 0,
+      boats: this.life?.boats ?? 0,
+    });
+  }
   /** Called when photoreal tiles can't load, so the page can fall back. */
   onTilesFailed: () => void = () => {};
   /**
@@ -159,6 +208,8 @@ export class DioramaScene {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Start fetching the moving-life models straight away.
+    loadProps().catch(() => {});
     // For poking at the scene from devtools while tuning.
     (window as unknown as { __diorama?: unknown }).__diorama = this;
 
@@ -193,6 +244,9 @@ export class DioramaScene {
     this.controls.maxZoom = 6;
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
+    window.addEventListener("keydown", this.onKey);
+    window.addEventListener("keyup", this.onKey);
+    window.addEventListener("blur", this.dropKeys);
     // Multisampled, so edges stay crisp through the post passes.
     this.composer = new EffectComposer(
       this.renderer,
@@ -303,6 +357,11 @@ export class DioramaScene {
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
     this.water?.setSun(this.sun.position);
     this.water?.setWeather(sky.wind, sky.cloud);
+    const gust = Math.hypot(sky.wind[0], sky.wind[1]);
+    this.sway.wind.value = THREE.MathUtils.clamp(0.35 + gust / 22, 0.35, 1.8);
+    if (gust > 0.1)
+      this.sway.dir.value.set(sky.wind[0] / gust, sky.wind[1] / gust);
+    this.life?.setWind(sky.wind);
     this.weather = new WeatherFx(sky);
     this.scene.add(this.weather.group);
     this.dirty = true;
@@ -310,6 +369,9 @@ export class DioramaScene {
 
   private setGlow(v: number) {
     this.glow.value = v;
+    this.life?.setNight(v);
+    nightGlow.value = v;
+    this.soundscape();
     this.bloom.strength = 0.7 * v;
     this.bloom.enabled = v > 0.05;
   }
@@ -476,8 +538,40 @@ export class DioramaScene {
       );
       this.root.add(this.bridges.group);
       this.root.add(tunnelPortals(features.roads, y, f.size));
-      this.traffic = new Traffic(features.roads, y, f.size);
-      this.root.add(this.traffic.mesh);
+      // Cars, boats, trains and people use the Blender-made models; they
+      // join as soon as those have loaded (usually before the map has).
+      const spawn = (props: Props) => {
+        this.trafficMaterial = propMaterial();
+        this.traffic = new Traffic(
+          features.roads,
+          y,
+          f.size,
+          props,
+          this.trafficMaterial,
+        );
+        this.root.add(this.traffic.mesh);
+        this.life = new CityLife({
+          roads: features.roads,
+          areas: features.areas,
+          y,
+          size: f.size,
+          isWater,
+          props,
+        });
+        this.life.setNight(this.glow.value);
+        if (this.sky) this.life.setWind(this.sky.wind);
+        this.root.add(this.life.group);
+        this.soundscape();
+        this.dirty = true;
+      };
+      const props = propsNow();
+      if (props) spawn(props);
+      else {
+        const gen = this.lifeGen;
+        loadProps()
+          .then((p) => gen === this.lifeGen && spawn(p))
+          .catch((e) => console.warn("Run Diorama: props failed to load", e));
+      }
       if (wet) {
         this.water = new LiveWater(f, wet, y);
         this.water.setSun(this.sun.position);
@@ -498,7 +592,9 @@ export class DioramaScene {
       this.root.add(this.treesGroup);
     }
     this.routeMeshes(data.route, f.size, y);
+    this.counts.buildings = features?.buildings.length ?? 0;
     this.setOptions(this.opts);
+    this.soundscape();
     // A known scan, or what the still-loading one has captured so far.
     if (known) this.applyCapture(known.capture);
     else if (toy && this.google?.latest)
@@ -940,12 +1036,40 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     }
     const group = new THREE.Group();
     const list = spots.slice(0, MAX_TREES);
+    this.counts.trees = list.length;
     const leafy = list.filter((s) => !s.conifer),
       pines = list.filter((s) => s.conifer);
     const mat = new THREE.MeshStandardMaterial({
       roughness: 0.9,
       flatShading: true,
     });
+    // Crowns sway in the wind: gusts roll across the square, so neighbours
+    // move together and the canopy ripples rather than shaking at random.
+    const sway = this.sway;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.swayTime = sway.time;
+      shader.uniforms.swayWind = sway.wind;
+      shader.uniforms.swayDir = sway.dir;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float swayTime;\nuniform float swayWind;\nuniform vec2 swayDir;",
+        )
+        .replace(
+          "#include <project_vertex>",
+          `vec4 mvPosition = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+  vec3 ip = instanceMatrix[3].xyz;
+  float lift = max(0.0, mvPosition.y - ip.y + length(instanceMatrix[1].xyz) * 0.6);
+  float ph = dot(ip.xz, swayDir) * 0.035 + ip.x * 0.011 - ip.z * 0.017;
+  float g = sin(swayTime * 0.9 - ph) * 0.7 + sin(swayTime * 2.3 + ph * 2.1) * 0.25 + sin(swayTime * 5.1 + ph * 4.0) * 0.08;
+  mvPosition.xz += swayDir * (0.4 + g) * lift * 0.03 * swayWind;
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`,
+        );
+    };
     const trunks = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.3, 0.45, 1, 5).translate(0, 0.5, 0),
       new THREE.MeshStandardMaterial({ color: palette.trunk, roughness: 1 }),
@@ -1013,7 +1137,8 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
    * line instead of a fat pipe across the streets.
    */
   private routeMaterial(edge = false) {
-    // Drawn after everything and over it, so buildings never hide the run.
+    // Matte clay; the dark rim is a
+    // slightly fatter inside-out copy, so it shows as an outline around it.
     const m = edge
       ? new THREE.MeshBasicMaterial({
           color: palette.routeEdge,
@@ -1022,28 +1147,127 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       : new THREE.MeshStandardMaterial({
           color: palette.route,
           emissive: palette.route,
-          emissiveIntensity: 0.8,
-          roughness: 0.5,
+          emissiveIntensity: 0.35,
+          roughness: 0.62,
         });
+    // Drawn over everything, so buildings never hide the run (David, Dec 1).
     m.depthTest = false;
     m.depthWrite = false;
+    // In the see-through pass (still fully opaque), so it draws after the
+    // water and other see-through layers too, not under them.
+    m.transparent = true;
     // Thinner also sits lower, keeping the same small gap above the street.
     const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.routeShrink = this.routeShrink;
       shader.uniforms.routeEdge = edge ? this.routeEdge : { value: 0 };
+      shader.uniforms.routeLift = this.routeLift;
       shader.vertexShader = shader.vertexShader
         .replace(
           "void main() {",
-          "uniform float routeShrink, routeEdge;\nvoid main() {",
+          "uniform float routeShrink, routeEdge, routeLift;\nvoid main() {",
         )
         .replace(
           "#include <begin_vertex>",
-          "vec3 transformed = position - normal * (routeShrink - routeEdge);\ntransformed.y -= routeShrink * 1.4;",
+          "vec3 transformed = position - normal * (routeShrink - routeEdge);\ntransformed.y += routeLift - routeShrink * 1.4;",
         );
     };
     m.onBeforeCompile = shrink;
     m.customProgramCacheKey = () => (edge ? "route-edge" : "route");
     return m;
+  }
+
+  /**
+   * The route's shadow: a soft dark ribbon on the ground under the tube,
+   * nudged away from the sun. Faked, so the scene still needs no shadow map.
+   */
+  private routeShadowMesh(
+    curve: THREE.Curve<THREE.Vector3>,
+    segments: number,
+    radius: number,
+  ) {
+    const sun = this.sun.position.clone().normalize();
+    // How far the shadow of the tube's centre falls from the point below it.
+    const lift = radius * 1.4;
+    // Pushed out a little further than true, so it reads at the overview zoom.
+    const k = (lift * 3.5) / Math.max(0.25, sun.y);
+    const shift = new THREE.Vector3(-sun.x * k, 0, -sun.z * k);
+    const n = segments + 1;
+    const pos = new Float32Array(n * 2 * 3),
+      across = new Float32Array(n * 2 * 3),
+      side = new Float32Array(n * 2);
+    const p = new THREE.Vector3(),
+      t = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      curve.getPointAt(i / segments, p);
+      curve.getTangentAt(i / segments, t);
+      const len = Math.hypot(t.x, t.z) || 1;
+      const ax = -t.z / len,
+        az = t.x / len;
+      for (let s = 0; s < 2; s++) {
+        const j = i * 2 + s,
+          sgn = s ? 1 : -1;
+        pos[j * 3] = p.x + shift.x;
+        // Level with the tube's underside, which rests on the street.
+        pos[j * 3 + 1] = p.y - radius * 0.95;
+        pos[j * 3 + 2] = p.z + shift.z;
+        across[j * 3] = ax * sgn;
+        across[j * 3 + 2] = az * sgn;
+        side[j] = sgn;
+      }
+    }
+    const index: number[] = [];
+    // Six indices per segment, matching the tube's pace while it draws.
+    for (let i = 0; i < segments; i++) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("across", new THREE.BufferAttribute(across, 3));
+    g.setAttribute("side", new THREE.BufferAttribute(side, 1));
+    g.setIndex(index);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
+    const m = new THREE.MeshBasicMaterial({
+      color: 0x1a1020,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const half = radius * 2.3;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.routeShrink = this.routeShrink;
+      shader.uniforms.shadowHalf = { value: half };
+      shader.uniforms.shadowRadius = { value: radius };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "void main() {",
+          `uniform float routeShrink, shadowHalf, shadowRadius;
+attribute vec3 across;
+attribute float side;
+varying float vSide;
+void main() {
+  vSide = side;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "vec3 transformed = position + across * shadowHalf * (1.0 - routeShrink / shadowRadius);\ntransformed.y -= routeShrink * 0.4;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "varying float vSide;\nvoid main() {")
+        .replace(
+          "#include <opaque_fragment>",
+          "diffuseColor.a *= 1.0 - smoothstep(0.35, 1.0, abs(vSide));\n#include <opaque_fragment>",
+        );
+    };
+    m.customProgramCacheKey = () => "route-shadow";
+    const mesh = new THREE.Mesh(g, m);
+    mesh.frustumCulled = false;
+    // After the ground's see-through layers, or they paint over it.
+    mesh.renderOrder = 9;
+    return mesh;
   }
 
   private routeMeshes(
@@ -1077,7 +1301,13 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     if (!pts.length || pts[pts.length - 1].distanceTo(end) > step * 0.3)
       pts.push(end);
     if (pts.length < 2) return;
-    this.curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    // The line and ball trace the run on the ground; once it's drawn, the
+    // line rises to run along the top of the light wall (David, Dec 1).
+    const wallHeight = size * 0.1875;
+    this.wallHeight = wallHeight;
+    this.drawnAt = undefined;
+    const ground = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    this.curve = ground;
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(
         this.curve,
@@ -1093,6 +1323,13 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     const rim = new THREE.Mesh(tube.geometry, this.routeMaterial(true));
     rim.renderOrder = 10;
     tube.add(rim);
+    // Its shadow marks where the run went on the ground, along the wall's foot.
+    this.routeShadow = this.routeShadowMesh(
+      ground,
+      tube.geometry.parameters.tubularSegments,
+      radius,
+    );
+    tube.add(this.routeShadow);
     this.routeRadius = radius;
     this.tube = tube;
     this.runner = new THREE.Mesh(
@@ -1102,6 +1339,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         emissive: palette.route,
         emissiveIntensity: 0.25,
         depthTest: false,
+        transparent: true,
       }),
     );
     this.runner.renderOrder = 12;
@@ -1125,10 +1363,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       last = pts[pts.length - 1];
     // A wall of light rising from the route.
     this.wall = new LightWall(
-      this.curve,
+      ground,
       Math.min(4000, pts.length),
-      // Three times its first height, so the route stands out over the city.
-      size * 0.075,
+      // Tall (2.5× the Nov 30 height, David Dec 1), so the route stands out over the city.
+      wallHeight,
       palette.route,
       radius,
     );
@@ -1136,6 +1374,66 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     if (first.distanceTo(last) > size * 0.03)
       this.pins.push(pin(last, palette.finish));
     this.root.add(tube, this.wall.mesh, this.runner, ...this.pins);
+  }
+
+  /** Arrow keys held down, for sliding the view across the city on desktop. */
+  private keys = new Set<string>();
+  private keyAt = 0;
+
+  private onKey = (e: KeyboardEvent) => {
+    if (!ARROWS.has(e.key)) return;
+    if (e.type === "keyup") return void this.keys.delete(e.key);
+    const el = e.target as HTMLElement | null;
+    if (
+      !this.shown ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      el?.closest?.("input, textarea, select, [contenteditable='true']")
+    )
+      return;
+    e.preventDefault();
+    // A key skips the opening shot, like a tap does.
+    if (this.intro) this.endIntro();
+    if (!this.keys.size) this.keyAt = performance.now();
+    this.keys.add(e.key);
+    this.dirty = true;
+  };
+
+  private dropKeys = () => this.keys.clear();
+
+  /**
+   * Slides the camera and its target together across the ground: left and
+   * right along the screen, up and down into and out of the scene. Speed
+   * follows the zoom, so a press crosses about half the view per second.
+   */
+  private keyPan(now: number) {
+    const dt = Math.min(0.1, (now - this.keyAt) / 1000);
+    this.keyAt = now;
+    if (!this.keys.size || dt <= 0) return;
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(
+      this.camera.quaternion,
+    );
+    right.y = 0;
+    right.normalize();
+    const ahead = new THREE.Vector3(-right.z, 0, right.x);
+    const move = new THREE.Vector3();
+    if (this.keys.has("ArrowLeft")) move.sub(right);
+    if (this.keys.has("ArrowRight")) move.add(right);
+    if (this.keys.has("ArrowUp")) move.sub(ahead);
+    if (this.keys.has("ArrowDown")) move.add(ahead);
+    if (!move.lengthSq()) return;
+    const view = (this.camera.right - this.camera.left) / this.camera.zoom;
+    move.normalize().multiplyScalar(view * 0.5 * dt);
+    // Keep the centre of the view over the diorama.
+    const t = this.controls.target;
+    const lim = WORLD * 0.55;
+    const nx = THREE.MathUtils.clamp(t.x + move.x, -lim, lim),
+      nz = THREE.MathUtils.clamp(t.z + move.z, -lim, lim);
+    move.set(nx - t.x, 0, nz - t.z);
+    t.add(move);
+    this.camera.position.add(move);
+    this.dirty = true;
   }
 
   /** Off screen the diorama stops drawing, leaving the GPU to the globe. */
@@ -1150,7 +1448,10 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     if (!this.shown && !this.film) return;
     if (this.intro) this.introShot(now);
     if (this.film) this.onBeforeFrame?.(now);
-    else this.controls.update();
+    else {
+      this.keyPan(now);
+      this.controls.update();
+    }
     this.google?.update();
     if (this.water && !this.reduced) {
       this.water.update(now);
@@ -1160,6 +1461,12 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.traffic.update(now);
       this.dirty = true;
     }
+    if (this.life && !this.reduced) {
+      this.life.update(now);
+      this.dirty = true;
+    }
+    this.sway.time.value = now / 1000;
+    if (this.treesGroup?.visible && !this.reduced) this.dirty = true;
     if (this.weather?.active && !this.reduced) {
       this.weather.update(now);
       this.dirty = true;
@@ -1175,11 +1482,27 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
         t = (Math.max(0, now - this.start) % (DRAW_MS + HOLD_MS)) / DRAW_MS;
       const eased = Math.min(1, Math.max(0, t));
       const per = this.tube.geometry.parameters.radialSegments * 6;
-      this.tube.geometry.setDrawRange(
-        0,
-        Math.ceil((total / per) * eased) * per,
-      );
+      const drawn = Math.ceil((total / per) * eased);
+      this.tube.geometry.setDrawRange(0, drawn * per);
+      this.routeShadow?.geometry.setDrawRange(0, drawn * 6);
+      // While the opening shot follows the ball, line and ball trace the run
+      // on the ground. Once that's drawn they ease up to the top of the wall
+      // over a second, and every later redraw happens up there (David, Dec 1).
+      if (this.film && eased < 1) this.drawnAt = undefined;
+      else this.drawnAt ??= now;
+      const rise =
+        this.drawnAt === undefined
+          ? 0
+          : Math.min(1, (now - this.drawnAt) / RISE_MS);
+      // "On the ground" floats 15% of the wall's height up (David, Dec 1).
+      const low = this.wallHeight * 0.15;
+      this.routeLift.value =
+        low +
+        (this.wallHeight - low) *
+          (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
+      if (rise < 1) this.dirty = true;
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
+      this.runner.position.y += this.routeLift.value;
       if (this.wall) {
         this.wall.update(now, eased);
         if (!this.reduced) this.dirty = true;
@@ -1336,7 +1659,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       d1 = dist;
     const look = ahead.clone().lerp(c.target0, pull);
     const from = near.clone().lerp(far, pull);
-    const want = Math.exp(THREE.MathUtils.lerp(Math.log(d0), Math.log(d1), pull));
+    const want = Math.exp(
+      THREE.MathUtils.lerp(Math.log(d0), Math.log(d1), pull),
+    );
     from.sub(look).setLength(want).add(look);
     const cam = this.chaseCam;
     cam.position.copy(from);
@@ -1513,7 +1838,13 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.google?.dispose();
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
+    this.lifeGen++;
     if (this.traffic) this.root.remove(this.traffic.mesh);
+    this.trafficMaterial?.dispose();
+    this.trafficMaterial = undefined;
+    if (this.life) this.root.remove(this.life.group);
+    this.life?.dispose();
+    this.life = undefined;
     if (this.bridges) this.root.remove(this.bridges.group);
     this.bridges?.dispose();
     this.bridges = undefined;
@@ -1542,6 +1873,7 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.rooftopGroup =
       this.treesGroup =
       this.tube =
+      this.routeShadow =
       this.curve =
       this.runner =
       this.wall =
@@ -1554,6 +1886,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.clear();
     this.weather?.dispose();
     this.controls.dispose();
+    window.removeEventListener("keydown", this.onKey);
+    window.removeEventListener("keyup", this.onKey);
+    window.removeEventListener("blur", this.dropKeys);
     this.composer.dispose();
     this.renderer.dispose();
   }

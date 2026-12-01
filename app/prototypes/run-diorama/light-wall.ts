@@ -80,8 +80,8 @@ void main() {
   float head = (1.0 - smoothstep(0.0, 0.03, progress - u)) * step(progress, 0.999);
   // A bright edge along the top, so the ribbon has a clear outline.
   float edge = smoothstep(0.9, 0.95, v) * (1.0 - smoothstep(0.97, 1.0, v));
-  // A pulse that runs the length of the route every 7 seconds, with a tail.
-  float d = fract(time / 7.0) - u;
+  // A pulse that runs the length of the route every 7/3 seconds, with a tail.
+  float d = fract(time * 3.0 / 7.0) - u;
   float pulse = step(progress, 1.0) * smoothstep(0.12, 0.0, d) * step(0.0, d) * step(0.999, progress);
   float glow = rise * col * bands * 0.75 + spark * 0.6 + head * (1.0 - v) * 0.6 + pulse * 0.9;
   vec3 c = mix(color, vec3(1.0), clamp(edge * 0.7 + pulse * 0.6, 0.0, 1.0));
