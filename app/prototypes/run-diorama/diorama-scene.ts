@@ -1494,8 +1494,8 @@ void main() {
         this.drawnAt === undefined
           ? 0
           : Math.min(1, (now - this.drawnAt) / RISE_MS);
-      // "On the ground" floats 15% of the wall's height up (David, Dec 1).
-      const low = this.wallHeight * 0.15;
+      // "On the ground" floats 2% of the wall's height up (David, Dec 1).
+      const low = this.wallHeight * 0.02;
       this.routeLift.value =
         low +
         (this.wallHeight - low) *
