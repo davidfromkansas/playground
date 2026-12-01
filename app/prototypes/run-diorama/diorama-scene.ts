@@ -27,6 +27,8 @@ import {
 } from "./landmarks";
 import { LightWall } from "./light-wall";
 import { Traffic } from "./traffic";
+import { CityLife } from "./life";
+import type { Soundscape } from "./ambience";
 import { Bridges } from "./bridges";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { WeatherFx } from "./weather-fx";
@@ -114,6 +116,14 @@ export class DioramaScene {
   private rooftopGroup?: THREE.Group;
   private water?: LiveWater;
   private traffic?: Traffic;
+  /** Boats, trains, walkers and birds. */
+  private life?: CityLife;
+  /** Seconds, for the trees swaying in the wind. */
+  private sway = {
+    time: { value: 0 },
+    wind: { value: 0.6 },
+    dir: { value: new THREE.Vector2(1, 0) },
+  };
   private bridges?: Bridges;
   /** What the toy buildings were built from, to rebuild them from Google's scan. */
   private toy?: {
@@ -122,6 +132,25 @@ export class DioramaScene {
   };
   /** Receives Google's required data credits while photoreal tiles show. */
   onCredits: (text: string) => void = () => {};
+  /** Called when what the square sounds like changes (new build or weather). */
+  onSoundscape: (mix: Soundscape) => void = () => {};
+  private counts = { buildings: 0, trees: 0 };
+  private soundscape() {
+    const sky = this.sky;
+    const size = this.frameSize || 1000;
+    // Per square kilometre, so big and small cutouts compare fairly.
+    const km2 = (size / 1000) ** 2;
+    this.onSoundscape({
+      city: Math.min(1, this.counts.buildings / km2 / 900),
+      water: this.life?.wet ?? 0,
+      green: Math.min(1, this.counts.trees / km2 / 1200),
+      night: this.glow.value,
+      rain: sky ? Math.min(1, sky.rain / 2 + sky.snow / 2) : 0,
+      wind: sky ? Math.hypot(...sky.wind) : 8,
+      trains: this.life?.trains ?? 0,
+      boats: this.life?.boats ?? 0,
+    });
+  }
   /** Called when photoreal tiles can't load, so the page can fall back. */
   onTilesFailed: () => void = () => {};
   /**
@@ -303,6 +332,11 @@ export class DioramaScene {
     if (sky.fog) this.scene.fog = new THREE.Fog(0xdfe5ea, 780, 1150);
     this.water?.setSun(this.sun.position);
     this.water?.setWeather(sky.wind, sky.cloud);
+    const gust = Math.hypot(sky.wind[0], sky.wind[1]);
+    this.sway.wind.value = THREE.MathUtils.clamp(0.35 + gust / 22, 0.35, 1.8);
+    if (gust > 0.1)
+      this.sway.dir.value.set(sky.wind[0] / gust, sky.wind[1] / gust);
+    this.life?.setWind(sky.wind);
     this.weather = new WeatherFx(sky);
     this.scene.add(this.weather.group);
     this.dirty = true;
@@ -310,6 +344,9 @@ export class DioramaScene {
 
   private setGlow(v: number) {
     this.glow.value = v;
+    this.life?.setNight(v);
+    this.traffic?.setNight(v);
+    this.soundscape();
     this.bloom.strength = 0.7 * v;
     this.bloom.enabled = v > 0.05;
   }
@@ -478,6 +515,17 @@ export class DioramaScene {
       this.root.add(tunnelPortals(features.roads, y, f.size));
       this.traffic = new Traffic(features.roads, y, f.size);
       this.root.add(this.traffic.mesh);
+      this.traffic.setNight(this.glow.value);
+      this.life = new CityLife({
+        roads: features.roads,
+        areas: features.areas,
+        y,
+        size: f.size,
+        isWater,
+      });
+      this.life.setNight(this.glow.value);
+      if (this.sky) this.life.setWind(this.sky.wind);
+      this.root.add(this.life.group);
       if (wet) {
         this.water = new LiveWater(f, wet, y);
         this.water.setSun(this.sun.position);
@@ -498,7 +546,9 @@ export class DioramaScene {
       this.root.add(this.treesGroup);
     }
     this.routeMeshes(data.route, f.size, y);
+    this.counts.buildings = features?.buildings.length ?? 0;
     this.setOptions(this.opts);
+    this.soundscape();
     // A known scan, or what the still-loading one has captured so far.
     if (known) this.applyCapture(known.capture);
     else if (toy && this.google?.latest)
@@ -940,12 +990,40 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     }
     const group = new THREE.Group();
     const list = spots.slice(0, MAX_TREES);
+    this.counts.trees = list.length;
     const leafy = list.filter((s) => !s.conifer),
       pines = list.filter((s) => s.conifer);
     const mat = new THREE.MeshStandardMaterial({
       roughness: 0.9,
       flatShading: true,
     });
+    // Crowns sway in the wind: gusts roll across the square, so neighbours
+    // move together and the canopy ripples rather than shaking at random.
+    const sway = this.sway;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.swayTime = sway.time;
+      shader.uniforms.swayWind = sway.wind;
+      shader.uniforms.swayDir = sway.dir;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float swayTime;\nuniform float swayWind;\nuniform vec2 swayDir;",
+        )
+        .replace(
+          "#include <project_vertex>",
+          `vec4 mvPosition = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+  vec3 ip = instanceMatrix[3].xyz;
+  float lift = max(0.0, mvPosition.y - ip.y + length(instanceMatrix[1].xyz) * 0.6);
+  float ph = dot(ip.xz, swayDir) * 0.035 + ip.x * 0.011 - ip.z * 0.017;
+  float g = sin(swayTime * 0.9 - ph) * 0.7 + sin(swayTime * 2.3 + ph * 2.1) * 0.25 + sin(swayTime * 5.1 + ph * 4.0) * 0.08;
+  mvPosition.xz += swayDir * (0.4 + g) * lift * 0.03 * swayWind;
+#endif
+mvPosition = modelViewMatrix * mvPosition;
+gl_Position = projectionMatrix * mvPosition;`,
+        );
+    };
     const trunks = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.3, 0.45, 1, 5).translate(0, 0.5, 0),
       new THREE.MeshStandardMaterial({ color: palette.trunk, roughness: 1 }),
@@ -1160,6 +1238,12 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       this.traffic.update(now);
       this.dirty = true;
     }
+    if (this.life && !this.reduced) {
+      this.life.update(now);
+      this.dirty = true;
+    }
+    this.sway.time.value = now / 1000;
+    if (this.treesGroup?.visible && !this.reduced) this.dirty = true;
     if (this.weather?.active && !this.reduced) {
       this.weather.update(now);
       this.dirty = true;
@@ -1336,7 +1420,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
       d1 = dist;
     const look = ahead.clone().lerp(c.target0, pull);
     const from = near.clone().lerp(far, pull);
-    const want = Math.exp(THREE.MathUtils.lerp(Math.log(d0), Math.log(d1), pull));
+    const want = Math.exp(
+      THREE.MathUtils.lerp(Math.log(d0), Math.log(d1), pull),
+    );
     from.sub(look).setLength(want).add(look);
     const cam = this.chaseCam;
     cam.position.copy(from);
@@ -1514,6 +1600,9 @@ float boxMask(vec2 c, vec2 lo, vec2 hi, vec2 aa) {
     this.google = undefined;
     if (this.water) this.root.remove(this.water.mesh);
     if (this.traffic) this.root.remove(this.traffic.mesh);
+    if (this.life) this.root.remove(this.life.group);
+    this.life?.dispose();
+    this.life = undefined;
     if (this.bridges) this.root.remove(this.bridges.group);
     this.bridges?.dispose();
     this.bridges = undefined;

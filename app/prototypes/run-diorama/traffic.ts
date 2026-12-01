@@ -43,6 +43,30 @@ function carGeometry() {
   return mergeGeometries([paint(body, 1), paint(cabin, 0.55)])!;
 }
 
+/** Headlights and tail lights, shown after dark (bloom makes them glow). */
+function lightGeometry() {
+  const lamp = (x: number, z: number, c: number[]) => {
+    const g = new THREE.BoxGeometry(0.12, 0.28, 0.42).translate(x, 0.85, z);
+    const n = g.attributes.position.count;
+    g.setAttribute(
+      "color",
+      new THREE.Float32BufferAttribute(
+        Array.from({ length: n }, () => c).flat(),
+        3,
+      ),
+    );
+    return g;
+  };
+  const head = [3.2, 2.9, 2.2],
+    tail = [2.6, 0.12, 0.08];
+  return mergeGeometries([
+    lamp(2.2, 0.6, head),
+    lamp(2.2, -0.6, head),
+    lamp(-2.2, 0.62, tail),
+    lamp(-2.2, -0.62, tail),
+  ])!;
+}
+
 /**
  * Little cars driving the map's streets, one instanced mesh updated each
  * frame. Each car keeps to the right of its street and turns back at the end.
@@ -56,6 +80,7 @@ export class Traffic {
   private s = new THREE.Vector3(CAR_SCALE, CAR_SCALE, CAR_SCALE);
   private up = new THREE.Vector3(0, 1, 0);
   private last = 0;
+  private lights: THREE.InstancedMesh;
 
   constructor(
     roads: Road[],
@@ -123,6 +148,15 @@ export class Traffic {
       Math.max(1, this.cars.length),
     );
     this.mesh.count = this.cars.length;
+    this.lights = new THREE.InstancedMesh(
+      lightGeometry(),
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+      Math.max(1, this.cars.length),
+    );
+    this.lights.count = this.cars.length;
+    this.lights.visible = false;
+    this.lights.frustumCulled = this.mesh.frustumCulled = false;
+    this.mesh.add(this.lights);
     const c = new THREE.Color();
     this.cars.forEach((car, k) =>
       this.mesh.setColorAt(
@@ -131,6 +165,11 @@ export class Traffic {
       ),
     );
     this.update(0);
+  }
+
+  /** 0 by day, 1 at night: headlights come on at dusk. */
+  setNight(v: number) {
+    this.lights.visible = v > 0.35;
   }
 
   /** Moves the cars to time `now` (ms). */
@@ -167,12 +206,16 @@ export class Traffic {
         : this.y(x, z);
       this.m.compose(this.v.set(x, y, z), this.q, this.s);
       this.mesh.setMatrixAt(k, this.m);
+      if (this.lights.visible) this.lights.setMatrixAt(k, this.m);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.lights.visible) this.lights.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
+    this.lights.geometry.dispose();
+    (this.lights.material as THREE.Material).dispose();
   }
 }

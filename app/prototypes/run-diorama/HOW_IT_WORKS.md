@@ -103,6 +103,23 @@ Buildings follow OpenStreetMap's Simple 3D Buildings tags so landmarks keep thei
 - Walls carry a repeating window-and-floor texture: one cell per 3.4 m bay and 3.2 m floor, measured from the ground so floors line up across parts.
 - Pitched roofs are lofted from the footprint toward a ridge, point or ring in a frame aligned with the longest wall (`building-geometry.ts`). All buildings merge into one mesh.
 
+## A living city
+
+Every diorama comes alive on its own, SimCity style, placed from the map data so no city needs hand work (`life.ts`, one instanced mesh per kind, moved on the CPU each frame; about 0.15 ms per frame in total; paused under reduced motion):
+
+- **Boats** (up to 26, 14 on phones) on open water found in the water mask: motorboats, sailboats and, on wide water, ferries. Each looks ahead and steers toward open water when land is coming, bobs and rolls, and trails a soft white wake.
+- **Trains** on rail lines: rail pieces inside the square are joined end to end, and the longest (up to 6) each carry a 3–6 carriage train with a cab at both ends. It rides bridge decks at their height, stops at the end of the line for 3 s and heads back.
+- **People** (up to 320, 160 on phones) walking footpaths and the sidewalks of ordinary streets with a stepping gait; on bridges they walk the deck. At night 70% go home.
+- **Birds**: 2–3 flocks circling and banking, wings flapping in the vertex shader; white gulls when a flock flies over water, dark birds inland. They roost at night.
+- **Factory chimneys**: the largest industrial areas (up to 6) get a banded brick chimney puffing steam that rises, swells and leans downwind with the run's wind.
+- **Sky**: an airliner crosses every 45 s (blinking light at night), and on calm days a striped hot-air balloon drifts downwind across the square.
+- **Cars** (`traffic.ts`) switch on headlights and tail lights after dark, which the bloom makes glow.
+- **Trees sway**: the crown material bends each tree downwind in rolling gusts (phase follows position along the wind, so neighbours move together); strength follows the run-hour wind speed.
+
+## Ambient sound
+
+`ambience.ts` synthesises the soundscape live with Web Audio (no audio files): a low city hum and drifting traffic swish scaled by buildings per km², surf swells rolling in by the water share, wind through a moving band filter, rain hiss, songbirds by day (more with more trees), gulls over water, crickets at night, and now and then a car horn, a train clacking past with its horn, or a ship's horn when boats are out. The scene reports the mix (`onSoundscape`) after each build and weather change. `use-ambience.ts` turns it on with the first tap or key press (browsers block sound before one), remembers mute per browser (`localStorage` `run-diorama:sound`), and fades out and suspends the audio when the diorama is scrolled away or the tab is hidden. `sound-toggle.tsx` is the mute button under the top-right controls.
+
 ## Sun and weather
 
 - `sky.ts` computes the sun's compass bearing and height for the run's start (a low-precision solar ephemeris) and reads that hour's weather from Open-Meteo. Without `start`, noon is assumed; without weather, a clear day.
@@ -205,6 +222,8 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `google-tiles.ts` — Google photoreal tiles: loading, clipping, alignment, credits.
 - `diorama-scene.ts` — three.js scene: terrain, sides, buildings, trees, route.
 - `bridges.ts`, `piers.ts`, `live-water.ts`, `traffic.ts` — bridges, piers, water and cars.
+- `life.ts` — boats, trains, people, birds, chimneys, plane and balloon.
+- `ambience.ts`, `use-ambience.ts`, `sound-toggle.tsx` — ambient sound and its mute button.
 - `strava-bar.tsx` — the small Strava connect button.
 - `diorama-loader.tsx` — the cover shown while the diorama builds.
 - `light-wall.ts` — the glowing curtain of light rising from the route (7.5% of the square tall, the route's colour, semi-transparent, fades with height, drifting bands and sparks, follows the route as it draws).

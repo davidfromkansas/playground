@@ -4,6 +4,8 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DioramaScene } from "./diorama-scene";
 import { DioramaLoader } from "./diorama-loader";
+import { SoundToggle } from "./sound-toggle";
+import { useAmbience } from "./use-ambience";
 import { forget, sceneFor } from "./scene-data";
 import { decodePolyline } from "./geo";
 import { skyFor, type Sky } from "./sky";
@@ -47,6 +49,9 @@ export function DioramaView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<DioramaScene | null>(null);
   const [webgl, setWebgl] = useState(true);
+  const sound = useAmbience();
+  const soundCb = useRef(sound);
+  soundCb.current = sound;
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [sky, setSky] = useState<Sky | null>(null);
@@ -73,14 +78,16 @@ export function DioramaView({
     s.onCredits = setCredits;
     s.onTilesFailed = () => failed.current();
     s.onSettled = () => setSettled(true);
+    s.onSoundscape = (m) => soundCb.current.setMix(m);
     const fit = () => s.resize(el.clientWidth, el.clientHeight);
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     fit();
     // Scrolled away (up to the globe, say), it stops drawing.
-    const seen = new IntersectionObserver(
-      ([e]) => (s.active = e.isIntersecting),
-    );
+    const seen = new IntersectionObserver(([e]) => {
+      s.active = e.isIntersecting;
+      soundCb.current.setInView(e.isIntersecting);
+    });
     seen.observe(el);
     sceneCb.current?.(s);
     return () => {
@@ -275,6 +282,11 @@ export function DioramaView({
         />
         {webgl && status.state !== "error" && (
           <DioramaLoader run={run} step={step} visible={!revealed} />
+        )}
+        {revealed && webgl && (
+          <div className="absolute right-4 top-[4.75rem]">
+            <SoundToggle on={sound.on} onToggle={sound.toggle} />
+          </div>
         )}
         {revealed && !done && status.state !== "error" && (
           <div className="absolute inset-x-0 top-3 flex justify-center">
