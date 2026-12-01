@@ -1337,8 +1337,8 @@ void main() {
     this.wall = new LightWall(
       this.curve,
       Math.min(4000, pts.length),
-      // Three times its first height, so the route stands out over the city.
-      size * 0.075,
+      // Tall (5× the Nov 30 height, David Dec 1), so the route stands out over the city.
+      size * 0.375,
       palette.route,
       radius,
     );
