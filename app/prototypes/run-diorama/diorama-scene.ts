@@ -1283,7 +1283,15 @@ void main() {
     if (!pts.length || pts[pts.length - 1].distanceTo(end) > step * 0.3)
       pts.push(end);
     if (pts.length < 2) return;
-    this.curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    // The light wall stands on the route; the clay line runs along its top
+    // (David, Dec 1), with the ball riding it.
+    const wallHeight = size * 0.1875;
+    const ground = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+    this.curve = new THREE.CatmullRomCurve3(
+      pts.map((p) => p.clone().setY(p.y + wallHeight)),
+      false,
+      "centripetal",
+    );
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(
         this.curve,
@@ -1297,8 +1305,9 @@ void main() {
     // A dark rim on the same tube.
     const rim = new THREE.Mesh(tube.geometry, this.routeMaterial(true));
     tube.add(rim);
+    // Its shadow marks where the run went on the ground, along the wall's foot.
     this.routeShadow = this.routeShadowMesh(
-      this.curve,
+      ground,
       tube.geometry.parameters.tubularSegments,
       radius,
     );
@@ -1335,10 +1344,10 @@ void main() {
       last = pts[pts.length - 1];
     // A wall of light rising from the route.
     this.wall = new LightWall(
-      this.curve,
+      ground,
       Math.min(4000, pts.length),
       // Tall (2.5× the Nov 30 height, David Dec 1), so the route stands out over the city.
-      size * 0.1875,
+      wallHeight,
       palette.route,
       radius,
     );

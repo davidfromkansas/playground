@@ -158,8 +158,8 @@ Target: a diorama in under 5 seconds. The square fits the run's longest side plu
 
 So the run never gets lost in the city (David, Nov 30). The city fade around the route was tried and removed at his request:
 
-- The line is hot pink (`palette.route`) matte clay (emissive 0.35, as in the first version; David asked for it back Dec 1), set into the city with normal depth testing, so tall buildings in front can hide stretches of it. It keeps its dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals).
-- Its shadow is faked, since the scene has no shadow map: a soft dark ribbon (`routeShadowMesh`) level with the tube's underside, pushed away from the sun (about 3.5× further than true so it reads at the overview zoom), thinning and drawing along with the tube. Render order 9, after the ground's see-through layers.
+- The line is hot pink (`palette.route`) matte clay (emissive 0.35, as in the first version; David asked for it back Dec 1), riding along the top edge of the light wall (David, Dec 1; the runner ball and intro camera follow it up there), with normal depth testing, so tall buildings in front can hide stretches of it. It keeps its dark rim (`palette.routeEdge`, a back-face copy pushed out along the normals).
+- Its shadow is faked, since the scene has no shadow map: a soft dark ribbon (`routeShadowMesh`) on the ground along the wall's foot, marking where the run went, pushed away from the sun (about 3.5× further than true so it reads at the overview zoom), thinning and drawing along with the tube. Render order 9, after the ground's see-through layers.
 - The light wall is a fairly solid ribbon with a bright top edge, and a white pulse runs its length every 2.3 s, and it stands 0.1875 × the square's width tall (David, Dec 1: 3× the pulses, 2.5× the height).
 
 ## Landmarks
