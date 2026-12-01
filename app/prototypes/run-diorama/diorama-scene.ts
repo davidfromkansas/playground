@@ -1133,7 +1133,7 @@ gl_Position = projectionMatrix * mvPosition;`,
    * line instead of a fat pipe across the streets.
    */
   private routeMaterial(edge = false) {
-    // Solid clay, set into the city like everything else; the dark rim is a
+    // Matte clay; the dark rim is a
     // slightly fatter inside-out copy, so it shows as an outline around it.
     const m = edge
       ? new THREE.MeshBasicMaterial({
@@ -1146,6 +1146,9 @@ gl_Position = projectionMatrix * mvPosition;`,
           emissiveIntensity: 0.35,
           roughness: 0.62,
         });
+    // Drawn over everything, so buildings never hide the run (David, Dec 1).
+    m.depthTest = false;
+    m.depthWrite = false;
     // Thinner also sits lower, keeping the same small gap above the street.
     const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.routeShrink = this.routeShrink;
@@ -1308,8 +1311,10 @@ void main() {
       ),
       this.routeMaterial(),
     );
-    // A dark rim on the same tube.
+    tube.renderOrder = 11;
+    // A dark rim on the same tube, drawn just before it.
     const rim = new THREE.Mesh(tube.geometry, this.routeMaterial(true));
+    rim.renderOrder = 10;
     tube.add(rim);
     // Its shadow marks where the run went on the ground, along the wall's foot.
     this.routeShadow = this.routeShadowMesh(
@@ -1418,9 +1423,12 @@ void main() {
         this.drawnAt === undefined
           ? 0
           : Math.min(1, (now - this.drawnAt) / RISE_MS);
+      // "On the ground" floats 15% of the wall's height up (David, Dec 1).
+      const low = this.wallHeight * 0.15;
       this.routeLift.value =
-        this.wallHeight *
-        (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
+        low +
+        (this.wallHeight - low) *
+          (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
       if (rise < 1) this.dirty = true;
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
       this.runner.position.y += this.routeLift.value;
