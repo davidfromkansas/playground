@@ -1488,7 +1488,9 @@ void main() {
       // While the opening shot follows the ball, line and ball trace the run
       // on the ground. Once that's drawn they ease up to the top of the wall
       // over a second, and every later redraw happens up there (David, Dec 1).
-      if (this.film && eased < 1) this.drawnAt = undefined;
+      // The opening shot keeps it down until the shot is over, pull-back
+      // included, so the line is seen at the foot of the wall first.
+      if (this.intro || (this.film && eased < 1)) this.drawnAt = undefined;
       else this.drawnAt ??= now;
       const rise =
         this.drawnAt === undefined
