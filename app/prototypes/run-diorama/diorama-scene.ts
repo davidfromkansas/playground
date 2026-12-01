@@ -63,6 +63,8 @@ const NO_FEATURES = {
   waterways: [],
 };
 const HOLD_MS = 2500;
+/** How long the finished line takes to rise to the top of the wall. */
+const RISE_MS = 1100;
 /** The opening shot: chase the ball as the route draws, then pull back. */
 const CHASE_MS = 8000;
 const PULL_MS = 2200;
@@ -98,6 +100,11 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   /** How far the route tube is pulled in toward its centre line, in meters. */
   private routeShrink = { value: 0 };
+  /** How far the finished line has risen toward the top of the wall. */
+  private routeLift = { value: 0 };
+  private wallHeight = 0;
+  /** When the route last finished drawing, to time its rise. */
+  private drawnAt?: number;
   /** The route's soft ground shadow (a child of the tube). */
   private routeShadow?: THREE.Mesh;
   /** How far the dark rim stands out from the line. */
@@ -1143,14 +1150,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.routeShrink = this.routeShrink;
       shader.uniforms.routeEdge = edge ? this.routeEdge : { value: 0 };
+      shader.uniforms.routeLift = this.routeLift;
       shader.vertexShader = shader.vertexShader
         .replace(
           "void main() {",
-          "uniform float routeShrink, routeEdge;\nvoid main() {",
+          "uniform float routeShrink, routeEdge, routeLift;\nvoid main() {",
         )
         .replace(
           "#include <begin_vertex>",
-          "vec3 transformed = position - normal * (routeShrink - routeEdge);\ntransformed.y -= routeShrink * 1.4;",
+          "vec3 transformed = position - normal * (routeShrink - routeEdge);\ntransformed.y += routeLift - routeShrink * 1.4;",
         );
     };
     m.onBeforeCompile = shrink;
@@ -1283,15 +1291,13 @@ void main() {
     if (!pts.length || pts[pts.length - 1].distanceTo(end) > step * 0.3)
       pts.push(end);
     if (pts.length < 2) return;
-    // The light wall stands on the route; the clay line runs along its top
-    // (David, Dec 1), with the ball riding it.
+    // The line and ball trace the run on the ground; once it's drawn, the
+    // line rises to run along the top of the light wall (David, Dec 1).
     const wallHeight = size * 0.1875;
+    this.wallHeight = wallHeight;
+    this.drawnAt = undefined;
     const ground = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-    this.curve = new THREE.CatmullRomCurve3(
-      pts.map((p) => p.clone().setY(p.y + wallHeight)),
-      false,
-      "centripetal",
-    );
+    this.curve = ground;
     const tube = new THREE.Mesh(
       new THREE.TubeGeometry(
         this.curve,
@@ -1403,7 +1409,21 @@ void main() {
       const drawn = Math.ceil((total / per) * eased);
       this.tube.geometry.setDrawRange(0, drawn * per);
       this.routeShadow?.geometry.setDrawRange(0, drawn * 6);
+      // While the opening shot follows the ball, line and ball trace the run
+      // on the ground. Once that's drawn they ease up to the top of the wall
+      // over a second, and every later redraw happens up there (David, Dec 1).
+      if (this.film && eased < 1) this.drawnAt = undefined;
+      else this.drawnAt ??= now;
+      const rise =
+        this.drawnAt === undefined
+          ? 0
+          : Math.min(1, (now - this.drawnAt) / RISE_MS);
+      this.routeLift.value =
+        this.wallHeight *
+        (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
+      if (rise < 1) this.dirty = true;
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
+      this.runner.position.y += this.routeLift.value;
       if (this.wall) {
         this.wall.update(now, eased);
         if (!this.reduced) this.dirty = true;
