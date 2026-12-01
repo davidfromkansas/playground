@@ -1494,12 +1494,9 @@ void main() {
         this.drawnAt === undefined
           ? 0
           : Math.min(1, (now - this.drawnAt) / RISE_MS);
-      // "On the ground" floats 2% of the wall's height up (David, Dec 1).
-      const low = this.wallHeight * 0.02;
       this.routeLift.value =
-        low +
-        (this.wallHeight - low) *
-          (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
+        this.wallHeight *
+        (rise < 0.5 ? 4 * rise ** 3 : 1 - (-2 * rise + 2) ** 3 / 2);
       if (rise < 1) this.dirty = true;
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
       this.runner.position.y += this.routeLift.value;
