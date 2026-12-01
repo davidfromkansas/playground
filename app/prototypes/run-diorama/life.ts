@@ -616,6 +616,50 @@ const PANTS = [
 const PERSON_H = 1.8;
 const HIP = 0.88;
 
+/**
+ * Tests whether a point stands on any street's carriageway (ground streets
+ * only), with `pad` meters of margin. Street segments are bucketed in a
+ * 40 m grid so each test looks at a handful.
+ */
+function carriageways(roads: Road[]) {
+  const CELL = 40;
+  const grid = new Map<string, [number, number, number, number, number][]>();
+  for (const r of roads) {
+    if (r.kind !== "road" || r.tunnel || r.bridge) continue;
+    for (let i = 1; i < r.line.length; i++) {
+      const [ax, az] = r.line[i - 1],
+        [bx, bz] = r.line[i];
+      const w = r.width / 2;
+      const seg: [number, number, number, number, number] = [ax, az, bx, bz, w];
+      const x0 = Math.floor((Math.min(ax, bx) - w) / CELL),
+        x1 = Math.floor((Math.max(ax, bx) + w) / CELL),
+        z0 = Math.floor((Math.min(az, bz) - w) / CELL),
+        z1 = Math.floor((Math.max(az, bz) + w) / CELL);
+      for (let x = x0; x <= x1; x++)
+        for (let z = z0; z <= z1; z++) {
+          const key = x + "," + z;
+          const list = grid.get(key);
+          if (list) list.push(seg);
+          else grid.set(key, [seg]);
+        }
+    }
+  }
+  return (x: number, z: number, pad: number) => {
+    const list = grid.get(Math.floor(x / CELL) + "," + Math.floor(z / CELL));
+    if (!list) return false;
+    for (const [ax, az, bx, bz, w] of list) {
+      const dx = bx - ax,
+        dz = bz - az;
+      const l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      const ex = ax + dx * t - x,
+        ez = az + dz * t - z;
+      if (ex * ex + ez * ez < (w + pad) ** 2) return true;
+    }
+    return false;
+  };
+}
+
 type Walker = {
   track: Track;
   at: number;
@@ -651,34 +695,64 @@ class People {
     this.scale = 4.2 * Math.sqrt(grow);
     const half = size / 2 - 4;
     const inside = ([x, z]: Point) => Math.abs(x) < half && Math.abs(z) < half;
+    // People keep to sidewalks and footpaths only: each walkway is traced
+    // beside its street (or along the path), sampled every few meters, and
+    // any stretch that would step onto a carriageway (a crossing street, a
+    // parallel road, a junction) is cut out.
+    const carriage = carriageways(roads);
     const lanes: { t: Track; side: number }[] = [];
+    const STEP = 3;
     for (const r of roads) {
       if (r.tunnel || r.line.length < 2) continue;
-      // Footpaths, and the sidewalks either side of ordinary streets.
       const walk = r.kind === "path" || (r.kind === "road" && r.width <= 14);
       if (!walk) continue;
-      let cur: Point[] = [];
-      let hs: (number | undefined)[] = [];
-      const flush = () => {
-        if (cur.length > 1) {
-          // On a bridge, walk the deck rather than the riverbed below it.
-          const t = track(cur, r.heights ? hs : undefined);
-          if (t.length > 25)
-            lanes.push({
-              t,
-              side: r.kind === "path" ? 0.6 : r.width / 2 + 1.2,
-            });
+      // Sidewalks are the 2.5 m curb band either side of the street; bridge
+      // decks carry a narrower one.
+      const off = r.kind === "path" ? 0 : r.width / 2 + (r.bridge ? 0.6 : 1.25);
+      for (const side of r.kind === "path" ? [0] : [1, -1]) {
+        let cur: Point[] = [];
+        let hs: (number | undefined)[] = [];
+        const flush = () => {
+          if (cur.length > 1) {
+            const t = track(cur, r.heights ? hs : undefined);
+            if (t.length > 20) lanes.push({ t, side: 0 });
+          }
+          cur = [];
+          hs = [];
+        };
+        for (let i = 1; i < r.line.length; i++) {
+          const [ax, az] = r.line[i - 1],
+            [bx, bz] = r.line[i];
+          const len = Math.hypot(bx - ax, bz - az);
+          if (!len) continue;
+          const ux = (bx - ax) / len,
+            uz = (bz - az) / len;
+          const n = Math.max(1, Math.ceil(len / STEP));
+          for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+            const f = k / n;
+            const p: Point = [
+              ax + (bx - ax) * f - uz * off * side,
+              az + (bz - az) * f + ux * off * side,
+            ];
+            // Bridge decks are above the streets, so only ground walkways
+            // are checked against them.
+            const ok = inside(p) && (r.bridge || !carriage(p[0], p[1], 0.6));
+            if (!ok) {
+              flush();
+              continue;
+            }
+            cur.push(p);
+            const ha = r.heights?.[i - 1],
+              hb = r.heights?.[i];
+            hs.push(
+              ha !== undefined && hb !== undefined
+                ? ha + (hb - ha) * f
+                : undefined,
+            );
+          }
         }
-        cur = [];
-        hs = [];
-      };
-      r.line.forEach((p, i) => {
-        if (inside(p)) {
-          cur.push(p);
-          hs.push(r.heights?.[i]);
-        } else flush();
-      });
-      flush();
+        flush();
+      }
     }
     const total = lanes.reduce((a, l) => a + l.t.length, 0);
     const cap = lowMemory ? 160 : 320;
@@ -695,7 +769,7 @@ class People {
           at: r * lane.t.length,
           dir: hash(i, 32) < 0.5 ? 1 : -1,
           speed: (1.6 + hash(i, 33) * 1.4) * Math.sqrt(grow),
-          side: lane.side * (hash(i, 34) < 0.5 ? 1 : -1),
+          side: lane.side,
           phase: hash(i, 35) * 6.28,
           hint: 1,
         });

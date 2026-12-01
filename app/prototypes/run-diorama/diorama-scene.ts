@@ -98,6 +98,8 @@ export class DioramaScene {
   private runner?: THREE.Mesh;
   /** How far the route tube is pulled in toward its centre line, in meters. */
   private routeShrink = { value: 0 };
+  /** The route's soft ground shadow (a child of the tube). */
+  private routeShadow?: THREE.Mesh;
   /** How far the dark rim stands out from the line. */
   private routeEdge = { value: 0 };
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
@@ -1124,7 +1126,8 @@ gl_Position = projectionMatrix * mvPosition;`,
    * line instead of a fat pipe across the streets.
    */
   private routeMaterial(edge = false) {
-    // Drawn after everything and over it, so buildings never hide the run.
+    // Solid clay, set into the city like everything else; the dark rim is a
+    // slightly fatter inside-out copy, so it shows as an outline around it.
     const m = edge
       ? new THREE.MeshBasicMaterial({
           color: palette.routeEdge,
@@ -1133,11 +1136,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       : new THREE.MeshStandardMaterial({
           color: palette.route,
           emissive: palette.route,
-          emissiveIntensity: 0.8,
-          roughness: 0.5,
+          emissiveIntensity: 0.35,
+          roughness: 0.62,
         });
-    m.depthTest = false;
-    m.depthWrite = false;
     // Thinner also sits lower, keeping the same small gap above the street.
     const shrink = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       shader.uniforms.routeShrink = this.routeShrink;
@@ -1155,6 +1156,100 @@ gl_Position = projectionMatrix * mvPosition;`,
     m.onBeforeCompile = shrink;
     m.customProgramCacheKey = () => (edge ? "route-edge" : "route");
     return m;
+  }
+
+  /**
+   * The route's shadow: a soft dark ribbon on the ground under the tube,
+   * nudged away from the sun. Faked, so the scene still needs no shadow map.
+   */
+  private routeShadowMesh(
+    curve: THREE.Curve<THREE.Vector3>,
+    segments: number,
+    radius: number,
+  ) {
+    const sun = this.sun.position.clone().normalize();
+    // How far the shadow of the tube's centre falls from the point below it.
+    const lift = radius * 1.4;
+    // Pushed out a little further than true, so it reads at the overview zoom.
+    const k = (lift * 3.5) / Math.max(0.25, sun.y);
+    const shift = new THREE.Vector3(-sun.x * k, 0, -sun.z * k);
+    const n = segments + 1;
+    const pos = new Float32Array(n * 2 * 3),
+      across = new Float32Array(n * 2 * 3),
+      side = new Float32Array(n * 2);
+    const p = new THREE.Vector3(),
+      t = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      curve.getPointAt(i / segments, p);
+      curve.getTangentAt(i / segments, t);
+      const len = Math.hypot(t.x, t.z) || 1;
+      const ax = -t.z / len,
+        az = t.x / len;
+      for (let s = 0; s < 2; s++) {
+        const j = i * 2 + s,
+          sgn = s ? 1 : -1;
+        pos[j * 3] = p.x + shift.x;
+        // Level with the tube's underside, which rests on the street.
+        pos[j * 3 + 1] = p.y - radius * 0.95;
+        pos[j * 3 + 2] = p.z + shift.z;
+        across[j * 3] = ax * sgn;
+        across[j * 3 + 2] = az * sgn;
+        side[j] = sgn;
+      }
+    }
+    const index: number[] = [];
+    // Six indices per segment, matching the tube's pace while it draws.
+    for (let i = 0; i < segments; i++) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("across", new THREE.BufferAttribute(across, 3));
+    g.setAttribute("side", new THREE.BufferAttribute(side, 1));
+    g.setIndex(index);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
+    const m = new THREE.MeshBasicMaterial({
+      color: 0x1a1020,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const half = radius * 2.3;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.routeShrink = this.routeShrink;
+      shader.uniforms.shadowHalf = { value: half };
+      shader.uniforms.shadowRadius = { value: radius };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "void main() {",
+          `uniform float routeShrink, shadowHalf, shadowRadius;
+attribute vec3 across;
+attribute float side;
+varying float vSide;
+void main() {
+  vSide = side;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "vec3 transformed = position + across * shadowHalf * (1.0 - routeShrink / shadowRadius);\ntransformed.y -= routeShrink * 0.4;",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("void main() {", "varying float vSide;\nvoid main() {")
+        .replace(
+          "#include <opaque_fragment>",
+          "diffuseColor.a *= 1.0 - smoothstep(0.35, 1.0, abs(vSide));\n#include <opaque_fragment>",
+        );
+    };
+    m.customProgramCacheKey = () => "route-shadow";
+    const mesh = new THREE.Mesh(g, m);
+    mesh.frustumCulled = false;
+    // After the ground's see-through layers, or they paint over it.
+    mesh.renderOrder = 9;
+    return mesh;
   }
 
   private routeMeshes(
@@ -1199,11 +1294,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       ),
       this.routeMaterial(),
     );
-    tube.renderOrder = 11;
-    // A dark rim on the same tube, drawn just before it.
+    // A dark rim on the same tube.
     const rim = new THREE.Mesh(tube.geometry, this.routeMaterial(true));
-    rim.renderOrder = 10;
     tube.add(rim);
+    this.routeShadow = this.routeShadowMesh(
+      this.curve,
+      tube.geometry.parameters.tubularSegments,
+      radius,
+    );
+    tube.add(this.routeShadow);
     this.routeRadius = radius;
     this.tube = tube;
     this.runner = new THREE.Mesh(
@@ -1292,10 +1391,9 @@ gl_Position = projectionMatrix * mvPosition;`,
         t = (Math.max(0, now - this.start) % (DRAW_MS + HOLD_MS)) / DRAW_MS;
       const eased = Math.min(1, Math.max(0, t));
       const per = this.tube.geometry.parameters.radialSegments * 6;
-      this.tube.geometry.setDrawRange(
-        0,
-        Math.ceil((total / per) * eased) * per,
-      );
+      const drawn = Math.ceil((total / per) * eased);
+      this.tube.geometry.setDrawRange(0, drawn * per);
+      this.routeShadow?.geometry.setDrawRange(0, drawn * 6);
       this.runner.position.copy(this.curve.getPointAt(Math.min(1, eased)));
       if (this.wall) {
         this.wall.update(now, eased);
@@ -1667,6 +1765,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.rooftopGroup =
       this.treesGroup =
       this.tube =
+      this.routeShadow =
       this.curve =
       this.runner =
       this.wall =
