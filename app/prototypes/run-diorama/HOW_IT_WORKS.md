@@ -239,3 +239,14 @@ A diorama's map data (elevation, map features, land cover and bridge parts) is s
 - `run-globe.tsx`, `clay-globe.ts` — the full-screen globe, gallery and diorama view; `diorama-view.tsx` — the diorama canvas and its notes; `run-carousel.tsx` — `routePath` for the loader.
 - `device.ts` — phone detection and freeing canvases after upload.
 - `metadata.json` — gallery entry.
+
+## Demo video
+
+Add `?demo` to the address to get a "Record demo video" button. It asks
+Chrome to film this tab, then drives the real page: a New York run's
+opening shot, back to the globe, Amsterdam, San Francisco and Kyoto (each
+picked from its pin and gallery), with a slow push in on the busiest
+buildings after each opening shot (`detailShot`). Recording pauses while
+each diorama loads, and the MP4 downloads at the end (about 29 s). Stops,
+favourite runs and shot lengths are at the top of `demo.tsx`.
+`?demo=dry` plays the tour without filming.

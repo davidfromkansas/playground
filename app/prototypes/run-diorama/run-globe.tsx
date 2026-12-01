@@ -9,6 +9,7 @@ import { DioramaView } from "./diorama-view";
 import { StravaCorner } from "./strava-bar";
 import { RunCard } from "./run-card";
 import { PlaceLabel } from "./place-label";
+import { DemoButton } from "./demo";
 import { placeTitle } from "./run-stats";
 import { sceneFor } from "./scene-data";
 import { defaults } from "./data";
@@ -112,6 +113,12 @@ export function RunGlobe({
   useEffect(() => globe.current?.setCities(cities), [cities]);
 
   const named = cities.filter((c) => c.place.city).length;
+  // ?demo shows the button that films the demo video.
+  const [demo, setDemo] = useState(false);
+  useEffect(
+    () => setDemo(new URLSearchParams(location.search).has("demo")),
+    [],
+  );
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-[radial-gradient(ellipse_at_50%_40%,#fbf3e6_0%,#efdcc4_70%,#e6cfb3_100%)] dark:bg-[radial-gradient(ellipse_at_50%_40%,#2b2f45_0%,#1b1e2e_75%)]">
@@ -133,6 +140,20 @@ export function RunGlobe({
         </p>
       </div>
       <StravaCorner strava={strava} />
+      {demo && (
+        <DemoButton
+          hidden={!!open || !!gallery}
+          api={() => ({
+            cities,
+            globe: globe.current,
+            open: (city, run) => setOpen({ city, run }),
+            closeAll: () => {
+              setOpen(null);
+              setGallery(null);
+            },
+          })}
+        />
+      )}
       {hover && !open && (
         <div
           className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[130%] rounded-full bg-white/95 px-3 py-1.5 text-sm font-medium text-[#3b2a20] shadow-md dark:bg-[#2b2f45] dark:text-[#f3e6d3]"
@@ -217,6 +238,7 @@ function Diorama({
         tilesKey={tilesKey}
         onTilesFailed={dropTiles}
         onRevealed={() => {
+          window.dispatchEvent(new Event("run-diorama:revealed"));
           // The next run in this place loads in the background, so stepping
           // through opens it straight away.
           if (next) void sceneFor(next, defaults.padding).full.catch(() => {});
@@ -377,6 +399,7 @@ function Gallery({
           {runs.map((r, i) => (
             <button
               key={r.id}
+              data-run={r.id}
               onClick={() => pick(r)}
               className={`absolute -left-[85px] -top-[120px] h-[240px] w-[170px] rounded-[28px] border-4 bg-[#fffaf2] p-3 text-left shadow-[0_10px_0_#d9c2a3,0_18px_30px_rgba(90,59,42,0.25)] transition-[opacity] dark:bg-[#2b2f45] dark:shadow-[0_10px_0_#14162a,0_18px_30px_rgba(0,0,0,0.5)] ${
                 i === front ? "border-[#ff8a4a]" : "border-transparent"
