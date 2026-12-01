@@ -8,6 +8,7 @@ import { decodePolyline } from "./geo";
 import { DioramaView } from "./diorama-view";
 import { StravaCorner } from "./strava-bar";
 import { RunCard } from "./run-card";
+import { PlaceLabel } from "./place-label";
 import { placeTitle } from "./run-stats";
 import { sceneFor } from "./scene-data";
 import { defaults } from "./data";
@@ -221,6 +222,7 @@ function Diorama({
           if (next) void sceneFor(next, defaults.padding).full.catch(() => {});
         }}
       />
+      <PlaceLabel place={city.place} />
       <div className="pointer-events-none absolute inset-x-0 top-0 p-4 [&_button]:pointer-events-auto">
         <div className="flex items-center justify-between gap-3">
           <Button
