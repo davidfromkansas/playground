@@ -218,9 +218,9 @@ function Diorama({
     next = city.runs[i + 1];
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // Left and right pan the diorama (diorama-scene keyPan), so they
+      // don't switch runs here (David, Dec 1); the buttons do.
       if (e.key === "Escape") back();
-      if (e.key === "ArrowLeft" && prev) show(prev);
-      if (e.key === "ArrowRight" && next) show(next);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);

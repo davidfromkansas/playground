@@ -109,7 +109,8 @@ class Pointer {
       y0 = this.y,
       t0 = performance.now();
     await new Promise<void>((done) => {
-      const step = (now: number) => {
+      const step = () => {
+        const now = performance.now();
         const k = Math.min(1, (now - t0) / ms);
         const e = 1 - (1 - k) ** 3;
         this.x = x0 + (x - x0) * e;
@@ -186,7 +187,15 @@ class Recorder {
   private get state() {
     return this.rec?.state ?? this.fake;
   }
-  private fake: RecordingState = "inactive";
+  private _fake: RecordingState = "inactive";
+  private get fake() {
+    return this._fake;
+  }
+  /** Mirrored on window for scripted, frame-by-frame filming. */
+  private set fake(v: RecordingState) {
+    this._fake = v;
+    (window as unknown as { __demoRec?: string }).__demoRec = v;
+  }
 
   static async create() {
     const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -223,6 +232,7 @@ class Recorder {
   }
   async finish() {
     this.pause();
+    this.fake = "inactive";
     const rec = this.rec;
     if (!rec) return null;
     const stopped = new Promise((r) => (rec.onstop = r));
@@ -259,7 +269,8 @@ function film(
   return new Promise<void>((done) => {
     const detail = () => {
       const t0 = performance.now();
-      const step = (now: number) => {
+      const step = () => {
+        const now = performance.now();
         const k = Math.min(1, (now - t0) / (shot.detail * 1000));
         const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
         scene.detailShot(e, shot.depth, shot.turn * e);

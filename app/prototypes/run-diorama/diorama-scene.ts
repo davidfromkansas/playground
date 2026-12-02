@@ -1447,8 +1447,10 @@ void main() {
     this.dirty = true;
   }
 
-  private loop = (now: number) => {
+  private loop = () => {
     this.frame = requestAnimationFrame(this.loop);
+    // One clock for everything (the opening shot starts from performance.now).
+    const now = performance.now();
     if (!this.shown && !this.film) return;
     if (this.intro) this.introShot(now);
     if (this.film) this.onBeforeFrame?.(now);
@@ -1793,8 +1795,10 @@ void main() {
       z += (bz / b.ring.length) * bw;
       w += bw;
     }
-    if (w > 0) return new THREE.Vector3(x / w, 0, z / w).applyMatrix4(m);
-    if (this.curve) return this.curve.getPointAt(0.5).applyMatrix4(m);
+    // Level with the usual target, so pushing in never tips the view.
+    const level = (v: THREE.Vector3) => v.setY(this.controls.target0.y);
+    if (w > 0) return level(new THREE.Vector3(x / w, 0, z / w).applyMatrix4(m));
+    if (this.curve) return level(this.curve.getPointAt(0.5).applyMatrix4(m));
     return this.controls.target0.clone();
   }
 

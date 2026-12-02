@@ -193,7 +193,8 @@ export class ClayGlobe {
     const d = Math.atan2(Math.sin(want - from), Math.cos(want - from));
     const t0 = performance.now();
     return new Promise<void>((done) => {
-      const step = (now: number) => {
+      const step = () => {
+        const now = performance.now();
         const k = Math.min(1, (now - t0) / ms);
         const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
         this.earth.rotation.y = from + d * e;
