@@ -1,5 +1,6 @@
 import type { Capture } from "./google-samples";
 import type { SceneData } from "./types";
+import { lowMemory } from "./device";
 
 /**
  * Keeps finished map data in the browser (IndexedDB) so a diorama opens
@@ -87,8 +88,9 @@ export const scanKey = (lat: number, lng: number, size: number) =>
 
 export function rememberScan(key: string, capture: Capture, credits: string) {
   scans.set(key, { capture, credits });
-  // A handful of runs at most: each scan is a few tens of megabytes.
-  while (scans.size > 4) scans.delete(scans.keys().next().value!);
+  // A handful of runs at most: each scan is a few tens of megabytes, so
+  // phones keep only the last two.
+  while (scans.size > (lowMemory ? 2 : 4)) scans.delete(scans.keys().next().value!);
 }
 
 export function recallScan(key: string) {
