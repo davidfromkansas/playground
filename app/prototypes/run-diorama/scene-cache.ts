@@ -9,7 +9,7 @@ import type { SceneData } from "./types";
  */
 const DB = "run-diorama";
 const STORE = "scenes";
-const VERSION = 3;
+const VERSION = 4;
 /** Map data changes slowly; refetch after a month. */
 const MAX_AGE = 30 * 24 * 3600 * 1000;
 

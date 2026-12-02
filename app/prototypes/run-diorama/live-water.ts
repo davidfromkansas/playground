@@ -1,3 +1,4 @@
+import { cornerRadius, roundCorner } from "./geo";
 import * as THREE from "three";
 import type { Frame, MapFeatures, Point } from "./types";
 
@@ -197,6 +198,14 @@ export class LiveWater {
     // steeply (a sea wall, a pier, a hillside) the swells would otherwise
     // throw spikes up through the blurred edge of the water shape.
     for (const i of dry) pos.setY(i, Math.min(pos.getY(i), this.level));
+    // Round the corners like the slab under it.
+    const half = f.size / 2,
+      round = cornerRadius(f.size);
+    for (let i = 0; i < pos.count; i++) {
+      const [x, z] = roundCorner(pos.getX(i), pos.getZ(i), half, round);
+      pos.setX(i, x);
+      pos.setZ(i, z);
+    }
     const col = (c: string) => new THREE.Color(c);
     this.material = new THREE.ShaderMaterial({
       transparent: true,

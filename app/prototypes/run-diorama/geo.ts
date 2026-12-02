@@ -1,4 +1,4 @@
-import type { Frame, LatLng, Point } from "./types";
+import type { Frame, LatLng, MapFeatures, Point, Road } from "./types";
 
 const M_PER_DEG_LAT = 110_540;
 const M_PER_DEG_LNG = 111_320;
@@ -148,4 +148,71 @@ export function hash(a: number, b: number) {
     Math.imul(Math.round(b * 89) + 0x632be5ab, 0xc2b2ae35);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+/** Corner radius of the diorama's rounded square, in meters (David, Dec 1). */
+export const cornerRadius = (size: number) => size * 0.06;
+
+/**
+ * Pulls a local point that lies outside the rounded square (half-width
+ * `half`, corner radius `r`) onto its rounded corner; points inside stay.
+ */
+export function roundCorner(
+  x: number,
+  z: number,
+  half: number,
+  r: number,
+): Point {
+  const cx = Math.abs(x) - (half - r),
+    cz = Math.abs(z) - (half - r);
+  if (cx <= 0 || cz <= 0) return [x, z];
+  const d = Math.hypot(cx, cz);
+  if (d <= r) return [x, z];
+  return [
+    Math.sign(x) * (half - r + (cx * r) / d),
+    Math.sign(z) * (half - r + (cz * r) / d),
+  ];
+}
+
+const inRounded = (p: Point, half: number, r: number) => {
+  const q = roundCorner(p[0], p[1], half, r);
+  return q[0] === p[0] && q[1] === p[1];
+};
+
+/** Drops the map features that fall in the cut-off corners. */
+export function trimCorners(f: MapFeatures, size: number): MapFeatures {
+  const half = size / 2,
+    r = cornerRadius(size);
+  const inside = (p: Point) => inRounded(p, half, r);
+  const whole = (ring: Point[]) => ring.every(inside);
+  // Lines are cut where they leave, into the pieces that stay inside.
+  const cut = (roads: Road[]) =>
+    roads.flatMap((road) => {
+      const out: Road[] = [];
+      let at: number[] = [];
+      const flush = () => {
+        if (at.length > 1)
+          out.push({
+            ...road,
+            line: at.map((i) => road.line[i]),
+            heights: road.heights && at.map((i) => road.heights![i]),
+          });
+        at = [];
+      };
+      road.line.forEach((p, i) => (inside(p) ? at.push(i) : flush()));
+      flush();
+      return out;
+    });
+  return {
+    ...f,
+    buildings: f.buildings.filter((b) => whole(b.ring)),
+    trees: f.trees.filter(inside),
+    roads: cut(f.roads),
+    waterways: cut(f.waterways),
+    piers: f.piers?.filter((p) => whole(p.ring ?? p.line ?? [])),
+    bridgeParts: f.bridgeParts && {
+      supports: f.bridgeParts.supports.filter((s) => whole(s.ring)),
+      outlines: f.bridgeParts.outlines,
+    },
+  };
 }
