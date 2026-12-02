@@ -340,6 +340,7 @@ export class ClayGlobe {
       }
     });
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 }
 

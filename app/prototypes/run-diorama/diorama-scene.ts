@@ -2123,6 +2123,12 @@ void main() {
     window.removeEventListener("blur", this.dropKeys);
     this.composer.dispose();
     this.renderer.dispose();
+    // Hand the GPU back now. Browsers keep a closed diorama's graphics
+    // context alive until they get round to it, so opening several in a row
+    // piled them up until the tab crashed (David, Dec 2).
+    this.renderer.forceContextLoss();
+    const w = window as unknown as { __diorama?: unknown };
+    if (w.__diorama === this) w.__diorama = undefined;
   }
 }
 

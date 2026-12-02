@@ -5,6 +5,12 @@ import { Ambience, type Soundscape } from "./ambience";
 const KEY = "run-diorama:sound";
 
 /**
+ * One sound engine for the whole visit. Phones allow only a few at once, so
+ * a new one for every diorama opened eventually failed.
+ */
+let shared: Ambience | null = null;
+
+/**
  * Owns the ambient sound: on by default (remembered per browser), starting
  * with the first tap or key press since browsers won't play sound before
  * one, and quiet whenever the diorama is scrolled away or the tab is hidden.
@@ -26,7 +32,7 @@ export function useAmbience() {
   const ensure = useCallback(() => {
     if (!audio.current) {
       try {
-        audio.current = new Ambience();
+        audio.current = shared ??= new Ambience();
         if (mix.current) audio.current.set(mix.current);
       } catch {
         return null;
@@ -63,7 +69,8 @@ export function useAmbience() {
     else audio.current?.stop();
   }, [playing, unlocked, ensure]);
 
-  useEffect(() => () => audio.current?.dispose(), []);
+  // Closing a diorama only quiets the shared engine.
+  useEffect(() => () => audio.current?.stop(), []);
 
   const toggle = useCallback(() => {
     const next = !wanted;

@@ -126,7 +126,7 @@ export class Ambience {
     this.master.gain.setTargetAtTime(0, now, 0.25);
     const ctx = this.ctx;
     setTimeout(() => {
-      if (!this.on) void ctx.suspend();
+      if (!this.on && ctx.state === "running") ctx.suspend().catch(() => {});
     }, 1200);
   }
 
