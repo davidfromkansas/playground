@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { access } from "../access";
+import { archiveRuns } from "../archive";
 import { runsSchema } from "@/app/prototypes/run-diorama/run-schema";
 import type { Run } from "@/app/prototypes/run-diorama/types";
 import {
@@ -15,7 +16,9 @@ import {
 /**
  * Serves the visitor's runs, so GPS tracks never enter the public repository:
  * live from Strava when connected (see ../strava/strava.ts), plus any saved
- * in the RUN_DIORAMA_RUNS environment variable. Also hands over the Google
+ * in the RUN_DIORAMA_RUNS environment variable, plus the owner's full Strava
+ * archive (../archive.ts), whose sharper routes replace Strava's live
+ * summary lines for the same run. Also hands over the Google
  * Map Tiles key (GOOGLE_MAP_TILES_KEY). Signed-in only.
  *
  * `strava` is "off" (not set up), "available" (set up, not connected in this
@@ -39,6 +42,9 @@ export async function GET(req: NextRequest) {
       const parsed = runsSchema.safeParse(JSON.parse(raw));
       if (parsed.success) saved = parsed.data;
     }
+
+    // The archive loads while Strava is asked, so it adds no wait.
+    const archive = owner ? archiveRuns() : Promise.resolve([] as Run[]);
 
     let strava: "off" | "available" | "connected" | "error" = "off";
     let live: Run[] = [];
@@ -70,8 +76,18 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const old = await archive;
+    const sharp = new Map(old.map((r) => [r.id, r.polyline]));
+    live = live.map((r) =>
+      sharp.has(r.id) ? { ...r, polyline: sharp.get(r.id)! } : r,
+    );
     const seen = new Set(live.map((r) => r.id));
-    const runs = [...live, ...saved.filter((r) => !seen.has(r.id))].sort(
+    const extra = [...saved, ...old].filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    });
+    const runs = [...live, ...extra].sort(
       (a, b) => (b.start ?? b.date).localeCompare(a.start ?? a.date),
     );
     const res = NextResponse.json(
