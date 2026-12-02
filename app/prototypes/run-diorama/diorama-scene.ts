@@ -120,7 +120,18 @@ export class DioramaScene {
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
   private film?: { progress: number; wall?: boolean };
   /** The opening shot, while it plays: when it began and where the camera faces. */
-  private intro?: { t0: number; az?: number; pull?: number; fly?: number };
+  private intro?: {
+    t0: number;
+    az?: number;
+    pull?: number;
+    fly?: number;
+    /** The route, rounded off for the camera to glide along (world). */
+    path?: THREE.Vector3[];
+    /** Where the camera is following, lagging the path a little. */
+    at?: THREE.Vector3;
+    look?: THREE.Vector3;
+    last?: number;
+  };
   /** Side of the current square in meters. */
   private frameSize = 0;
   /** Called before each reel frame, to place the camera. */
@@ -1671,14 +1682,41 @@ void main() {
     );
     if (pull >= 1) return this.endIntro();
     intro.pull = pull;
-    // Face along the route: from a little behind the ball to a little
-    // ahead of it, so GPS wiggles don't swing the camera.
-    const m = this.root.matrixWorld;
     const p = Math.min(progress, 0.999);
-    const a = curve.getPointAt(Math.max(0, p - 0.015)).applyMatrix4(m);
-    const b = curve.getPointAt(Math.min(1, p + 0.03)).applyMatrix4(m);
-    const dx = b.x - a.x,
-      dz = b.z - a.z;
+    const u = this.root.scale.x; // world units per meter
+    // Fly over the rooftops: higher where the city is tall.
+    if (intro.fly === undefined) {
+      const hs = (this.toy?.features?.buildings ?? [])
+        .map((b) => b.wallTop)
+        .sort((x, y) => x - y);
+      const tall = hs.length ? hs[Math.floor(hs.length * 0.9)] : 0;
+      intro.fly = Math.min(220, Math.max(55, tall * 1.15 + 20));
+    }
+    const fly = intro.fly;
+    // A cinematic follow (David, Dec 1): the ball keeps to the exact route,
+    // but the camera glides along a rounded-off copy of it, trails a
+    // little, aims ahead and turns slowly, so sharp corners don't whip it.
+    if (!intro.path) intro.path = this.smoothPath(curve, fly * 1.2 * u);
+    const path = intro.path;
+    const along = (t: number) => {
+      const f = Math.min(1, Math.max(0, t)) * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(f));
+      return path[i].clone().lerp(path[i + 1], f - i);
+    };
+    const dt = Math.min(0.1, Math.max(0, (now - (intro.last ?? now)) / 1000));
+    intro.last = now;
+    const goal = along(p);
+    if (!intro.at) intro.at = goal.clone();
+    else intro.at.lerp(goal, 1 - Math.exp(-dt / 0.3));
+    // Head toward a point well down the rounded path, so the turn starts
+    // before the corner arrives.
+    const span = path[0].distanceTo(path[path.length - 1]) || 1;
+    let len = 0;
+    for (let i = 1; i < path.length; i++)
+      len += path[i].distanceTo(path[i - 1]);
+    const lead = along(p + (fly * 2.5 * u) / Math.max(len, span));
+    const dx = lead.x - intro.at.x,
+      dz = lead.z - intro.at.z;
     if (dx * dx + dz * dz > 1e-6) {
       // The camera sits opposite the way the ball is heading.
       const want = Math.atan2(-dx, -dz);
@@ -1688,7 +1726,13 @@ void main() {
           Math.sin(want - intro.az),
           Math.cos(want - intro.az),
         );
-        intro.az += d * 0.06;
+        // Ease toward the new heading, never faster than ~35° a second.
+        const max = THREE.MathUtils.degToRad(35) * dt;
+        intro.az += THREE.MathUtils.clamp(
+          d * (1 - Math.exp(-dt / 0.7)),
+          -max,
+          max,
+        );
       }
     }
     const c = this.controls;
@@ -1709,26 +1753,24 @@ void main() {
     // through the city. As it pulls back it climbs out to the overview
     // corner and narrows its lens until it matches the flat view, then
     // hands over.
-    const ball = curve
-      .getPointAt(Math.min(1, Math.max(0, this.film?.progress ?? p)))
-      .applyMatrix4(m);
-    const u = this.root.scale.x; // world units per meter
-    // Fly over the rooftops: higher where the city is tall.
-    if (intro.fly === undefined) {
-      const hs = (this.toy?.features?.buildings ?? [])
-        .map((b) => b.wallTop)
-        .sort((x, y) => x - y);
-      const tall = hs.length ? hs[Math.floor(hs.length * 0.9)] : 0;
-      intro.fly = Math.min(220, Math.max(55, tall * 1.15 + 20));
-    }
-    const fly = intro.fly;
+    // The ball runs the exact route; the camera keys off its smoothed,
+    // trailing stand-in instead.
+    const anchor = intro.at!;
     const az = chase + turn * pull;
     const behind = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
-    const near = ball
+    const near = anchor
       .clone()
       .addScaledVector(behind, fly * 1.6 * u)
       .add(new THREE.Vector3(0, fly * u, 0));
-    const ahead = ball.clone().addScaledVector(behind, -60 * u);
+    // Aim a little ahead of the real ball, so it always stays in shot,
+    // eased so its small wiggles don't shake the view.
+    const ball = curve
+      .getPointAt(Math.min(1, Math.max(0, this.film?.progress ?? p)))
+      .applyMatrix4(this.root.matrixWorld);
+    const aim = ball.addScaledVector(behind, -40 * u);
+    if (!intro.look) intro.look = aim.clone();
+    else intro.look.lerp(aim, 1 - Math.exp(-dt / 0.25));
+    const ahead = intro.look.clone();
     // The overview, seen through a long lens from far away.
     const fovFar = 8;
     const ortho = this.camera;
@@ -1754,6 +1796,35 @@ void main() {
     cam.far = want + 400;
     cam.updateProjectionMatrix();
     this.renderPass.camera = cam;
+  }
+
+  /**
+   * The route in world space, resampled evenly and blurred over about
+   * `reach` world units, so its tight corners become wide sweeps.
+   */
+  private smoothPath(curve: THREE.Curve<THREE.Vector3>, reach: number) {
+    const m = this.root.matrixWorld;
+    const N = 240;
+    const raw = Array.from({ length: N }, (_, i) =>
+      curve.getPointAt(i / (N - 1)).applyMatrix4(m),
+    );
+    let len = 0;
+    for (let i = 1; i < N; i++) len += raw[i].distanceTo(raw[i - 1]);
+    const step = len / (N - 1) || 1;
+    const sigma = Math.max(1, Math.min(N / 6, reach / 2 / step));
+    const R = Math.ceil(sigma * 2.5);
+    return raw.map((_, i) => {
+      const sum = new THREE.Vector3();
+      let w = 0;
+      for (let j = i - R; j <= i + R; j++) {
+        // Mirror past the ends, so the path still starts at the start.
+        const k = j < 0 ? -j : j >= N ? 2 * (N - 1) - j : j;
+        const g = Math.exp(-((j - i) ** 2) / (2 * sigma * sigma));
+        sum.addScaledVector(raw[Math.min(N - 1, Math.max(0, k))], g);
+        w += g;
+      }
+      return sum.divideScalar(w);
+    });
   }
 
   /** Hands the camera and the route to the reel. */
