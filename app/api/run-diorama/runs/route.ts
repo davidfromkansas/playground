@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { access } from "../access";
 import { archiveRuns } from "../archive";
+import { publicRuns } from "../privacy";
 import { runsSchema } from "@/app/prototypes/run-diorama/run-schema";
 import type { Run } from "@/app/prototypes/run-diorama/types";
 import {
@@ -19,7 +20,9 @@ import {
  * in the RUN_DIORAMA_RUNS environment variable, plus the owner's full Strava
  * archive (../archive.ts), whose sharper routes replace Strava's live
  * summary lines for the same run. Also hands over the Google
- * Map Tiles key (GOOGLE_MAP_TILES_KEY). Signed-in only.
+ * Map Tiles key (GOOGLE_MAP_TILES_KEY). Signed-in only, until Run Diorama
+ * is published: then guests see the owner's archive with the places he runs
+ * from most cut out (../privacy.ts), and the Google key.
  *
  * `strava` is "off" (not set up), "available" (set up, not connected in this
  * browser), "connected", or "error" (connected but Strava failed this time).
@@ -35,6 +38,13 @@ export async function GET(req: NextRequest) {
       owner || process.env.RUN_DIORAMA_GUEST_TILES === "1"
         ? process.env.GOOGLE_MAP_TILES_KEY || null
         : null;
+    // Visitors' own Strava sign-in stays off until Strava allows more
+    // athletes; until then they see the owner's runs, home spots hidden.
+    if (!owner && process.env.RUN_DIORAMA_GUEST_STRAVA !== "1")
+      return NextResponse.json(
+        { runs: await showcase(), tilesKey, strava: "off", guest: true },
+        { headers: noStore },
+      );
     let saved: Run[] = [];
     const raw = process.env.RUN_DIORAMA_RUNS;
     // Saved runs are the owner's: never shown to guests.
@@ -105,3 +115,24 @@ export async function GET(req: NextRequest) {
 }
 
 const noStore = { "Cache-Control": "private, no-store" };
+
+let shown: { from: Run[]; runs: Run[] } | null = null;
+/** The owner's saved and archived runs with his frequent spots cut out. */
+async function showcase(): Promise<Run[]> {
+  const archive = await archiveRuns();
+  // Recomputed only when the archive (cached 10 minutes) is reloaded.
+  if (shown?.from === archive) return shown.runs;
+  let saved: Run[] = [];
+  const raw = process.env.RUN_DIORAMA_RUNS;
+  if (raw) {
+    const parsed = runsSchema.safeParse(JSON.parse(raw));
+    if (parsed.success) saved = parsed.data;
+  }
+  const seen = new Set<string>();
+  const all = [...archive, ...saved]
+    .filter((r) => !seen.has(r.id) && !!seen.add(r.id))
+    .sort((a, b) => (b.start ?? b.date).localeCompare(a.start ?? a.date));
+  const runs = publicRuns(all, process.env.STRAVA_CLIENT_SECRET ?? "");
+  shown = { from: archive, runs };
+  return runs;
+}
