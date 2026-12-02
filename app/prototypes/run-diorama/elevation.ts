@@ -82,10 +82,38 @@ export async function loadTerrain(
         at(px, py + 1) * (1 - u) * v +
         at(px + 1, py + 1) * u * v;
       heights[j * n + i] = h;
-      min = Math.min(min, h);
-      max = Math.max(max, h);
     }
+  despike(heights, n);
+  for (const h of heights) {
+    min = Math.min(min, h);
+    max = Math.max(max, h);
+  }
   return { n, heights, min, max };
+}
+
+/**
+ * Elevation tiles have the odd bad pixel (a missing tile reads as -32 km,
+ * a dredged channel as a deep pit). Each would pull a thin spike down out
+ * of the diorama, and stretch its height range so the view centres below
+ * the ground. Any point far from the middle of its neighbours takes their
+ * middle value instead; real hills and cliffs change too gradually for it.
+ */
+function despike(heights: Float32Array, n: number, jump = 30) {
+  const R = 2;
+  const near: number[] = [];
+  for (let pass = 0; pass < 2; pass++) {
+    const src = heights.slice();
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        near.length = 0;
+        for (let b = Math.max(0, j - R); b <= Math.min(n - 1, j + R); b++)
+          for (let a = Math.max(0, i - R); a <= Math.min(n - 1, i + R); a++)
+            if (a !== i || b !== j) near.push(src[b * n + a]);
+        near.sort((x, y) => x - y);
+        const mid = near[near.length >> 1];
+        if (Math.abs(src[j * n + i] - mid) > jump) heights[j * n + i] = mid;
+      }
+  }
 }
 
 /** A flat grid, used when elevation tiles cannot be reached. */

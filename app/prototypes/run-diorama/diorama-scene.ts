@@ -10,7 +10,14 @@ import { blocked, paintMap } from "./map-texture";
 import { freeAfterUpload, lowMemory } from "./device";
 import { recallScan, rememberScan, scanKey } from "./scene-cache";
 import { tunnelPortals } from "./tunnels";
-import { hash, pointInRing, ringArea } from "./geo";
+import {
+  cornerRadius,
+  hash,
+  pointInRing,
+  ringArea,
+  roundCorner,
+  trimCorners,
+} from "./geo";
 import { palette } from "./data";
 import type { Building, Point, SceneData } from "./types";
 import { BuildingMesh } from "./building-geometry";
@@ -245,7 +252,8 @@ export class DioramaScene {
     this.controls.minPolarAngle = 0.35;
     this.controls.maxPolarAngle = 1.3;
     this.controls.minZoom = 0.7;
-    this.controls.maxZoom = 6;
+    // No limit going in (David, Dec 1).
+    this.controls.maxZoom = Infinity;
     this.controls.autoRotateSpeed = 0.8;
     this.controls.addEventListener("change", () => (this.dirty = true));
     window.addEventListener("keydown", this.onKey);
@@ -382,7 +390,9 @@ export class DioramaScene {
 
   /** Rebuilds the whole model for a run's cutout. */
   build(data: SceneData, relief: number, tilesKey?: string) {
-    const { frame: f, terrain: t, features } = data;
+    const { frame: f, terrain: t } = data;
+    // Rounded corners (David, Dec 1): what stands in them is left out.
+    const features = data.features && trimCorners(data.features, f.size);
     // The scan starts loading with the first, bare build of a square and
     // carries on through the full build, so it loads alongside the map data
     // instead of after it.
@@ -403,6 +413,17 @@ export class DioramaScene {
     const thickness = f.size * 0.025;
     this.root.scale.setScalar(WORLD / f.size);
     this.root.position.y = -((t.max - t.min) * relief * WORLD) / f.size / 2;
+    // Spin around the ground in the middle of the diorama, not a point
+    // buried inside it (David, Dec 1).
+    const s = WORLD / f.size,
+      rootY = this.root.position.y;
+    this.groundAt = (wx, wz) => rootY + y(wx / s, wz / s) * s;
+    const mid: number[] = [];
+    for (let j = -2; j <= 2; j++)
+      for (let i = -2; i <= 2; i++)
+        mid.push(this.groundAt(i * WORLD * 0.08, j * WORLD * 0.08));
+    mid.sort((a, b) => a - b);
+    this.setPivotHeight(mid[mid.length >> 1]);
 
     // Top surface: a height field draped with the painted map.
     // A sharper map where the GPU allows, so street markings stay crisp
@@ -420,8 +441,14 @@ export class DioramaScene {
     const top = new THREE.PlaneGeometry(f.size, f.size, n - 1, n - 1);
     top.rotateX(-Math.PI / 2);
     const pos = top.attributes.position as THREE.BufferAttribute;
-    for (let k = 0; k < pos.count; k++)
+    const round = cornerRadius(f.size);
+    for (let k = 0; k < pos.count; k++) {
       pos.setY(k, (t.heights[k] - t.min) * relief);
+      // Corners fold onto their curve, so the slab's outline is rounded.
+      const [x, z] = roundCorner(pos.getX(k), pos.getZ(k), half, round);
+      pos.setX(k, x);
+      pos.setZ(k, z);
+    }
     top.computeVertexNormals();
     const surface = new THREE.Mesh(
       top,
@@ -762,8 +789,12 @@ export class DioramaScene {
         const first = p.length / 3;
         for (let s = 0; s < n; s++) {
           const [i, j] = edge(s);
-          const x = -half + (2 * half * i) / (n - 1),
-            z = -half + (2 * half * j) / (n - 1);
+          const [x, z] = roundCorner(
+            -half + (2 * half * i) / (n - 1),
+            -half + (2 * half * j) / (n - 1),
+            half,
+            cornerRadius(half * 2),
+          );
           const topY = (h[j * n + i] - min) * relief;
           const span = topY - floor;
           for (const frac of [a, b]) {
@@ -791,8 +822,15 @@ export class DioramaScene {
         side: THREE.DoubleSide,
       }),
     );
+    const r = cornerRadius(half * 2),
+      e = half - r;
+    const outline = new THREE.Shape()
+      .absarc(e, e, r, 0, Math.PI / 2)
+      .absarc(-e, e, r, Math.PI / 2, Math.PI)
+      .absarc(-e, -e, r, Math.PI, Math.PI * 1.5)
+      .absarc(e, -e, r, Math.PI * 1.5, Math.PI * 2);
     const base = new THREE.Mesh(
-      new THREE.PlaneGeometry(half * 2, half * 2).rotateX(Math.PI / 2),
+      new THREE.ShapeGeometry(outline, 12).rotateX(Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: palette.base }),
     );
     base.position.y = floor;
@@ -1406,6 +1444,41 @@ void main() {
 
   private dropKeys = () => this.keys.clear();
 
+  /** Ground height (world units) under a world x, z; set by build. */
+  private groundAt?: (x: number, z: number) => number;
+
+  /** Raises the usual view and the current one so they aim at height h. */
+  private setPivotHeight(h: number) {
+    const c = this.controls;
+    const dy = h - c.target0.y;
+    if (!dy) return;
+    c.target0.y += dy;
+    c.position0.y += dy;
+    c.target.y += dy;
+    this.camera.position.y += dy;
+    this.dirty = true;
+  }
+
+  /**
+   * Keeps the spin point on the ground at the middle of the view, so after
+   * zooming into one corner a drag turns around that corner. The point
+   * slides along the line of sight, which an orthographic view can't see,
+   * so nothing on screen moves.
+   */
+  private recenter() {
+    if (!this.groundAt) return;
+    const c = this.controls;
+    const dir = c.target.clone().sub(this.camera.position).normalize();
+    if (dir.y > -0.05) return;
+    const p = c.target.clone();
+    for (let k = 0; k < 3; k++)
+      p.addScaledVector(dir, (this.groundAt(p.x, p.z) - p.y) / dir.y);
+    const move = p.sub(c.target);
+    if (move.lengthSq() < 1e-8) return;
+    c.target.add(move);
+    this.camera.position.add(move);
+  }
+
   /**
    * Slides the camera and its target together across the ground: left and
    * right along the screen, up and down into and out of the scene. Speed
@@ -1457,6 +1530,7 @@ void main() {
     else {
       this.keyPan(now);
       this.controls.update();
+      this.recenter();
     }
     this.google?.update();
     if (this.water && !this.reduced) {
