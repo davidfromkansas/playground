@@ -111,7 +111,7 @@ export class DioramaScene {
   /** How far the dark rim stands out from the line. */
   private routeEdge = { value: 0 };
   /** Reel mode: the reel steers the camera and the route, not the viewer. */
-  private film?: { progress: number };
+  private film?: { progress: number; wall?: boolean };
   /** The opening shot, while it plays: when it began and where the camera faces. */
   private intro?: { t0: number; az?: number; pull?: number; fly?: number };
   /** Side of the current square in meters. */
@@ -120,6 +120,10 @@ export class DioramaScene {
   onBeforeFrame?: (now: number) => void;
   /** Called right after each frame is drawn (the reel records from here). */
   onFrame?: () => void;
+  /** Lengths of the opening shot; the demo recorder shortens them. */
+  introTiming = { chase: CHASE_MS, pull: PULL_MS };
+  /** Called once the opening shot has handed the camera back. */
+  onIntroEnd?: () => void;
   /** 0 by day, 1 at night: how many windows are lit, and how bright. */
   private glow = { value: 0 };
   private bloom: UnrealBloomPass;
@@ -1443,8 +1447,10 @@ void main() {
     this.dirty = true;
   }
 
-  private loop = (now: number) => {
+  private loop = () => {
     this.frame = requestAnimationFrame(this.loop);
+    // One clock for everything (the opening shot starts from performance.now).
+    const now = performance.now();
     if (!this.shown && !this.film) return;
     if (this.intro) this.introShot(now);
     if (this.film) this.onBeforeFrame?.(now);
@@ -1525,7 +1531,8 @@ void main() {
       if (this.film) this.runner.visible = this.film.progress < 1;
       // Close up, the wall of light and the flags would curtain the streets.
       // They come back as the opening shot pulls out.
-      const back = !this.film || (this.intro?.pull ?? 0) > 0.55;
+      const back =
+        !this.film || !!this.film.wall || (this.intro?.pull ?? 0) > 0.55;
       if (this.wall) this.wall.mesh.visible = back;
       for (const p of this.pins) p.visible = back;
     }
@@ -1572,6 +1579,7 @@ void main() {
     this.stopFilm();
     // The route is already drawn: hold it, then carry on the usual loop.
     this.start = performance.now() - DRAW_MS;
+    this.onIntroEnd?.();
   }
 
   private introShot(now: number) {
@@ -1580,11 +1588,12 @@ void main() {
     if (!curve) return this.endIntro();
     const ease = (x: number) =>
       x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    const k = Math.max(0, now - intro.t0) / CHASE_MS;
+    const { chase: CHASE, pull: PULL } = this.introTiming;
+    const k = Math.max(0, now - intro.t0) / CHASE;
     // Gentle start and finish, steady through the middle.
     const progress = Math.min(1, (k < 0.08 ? (k * k) / 0.16 : k - 0.04) / 0.96);
     const pull = ease(
-      Math.min(1, Math.max(0, (now - intro.t0 - CHASE_MS) / PULL_MS)),
+      Math.min(1, Math.max(0, (now - intro.t0 - CHASE) / PULL)),
     );
     if (pull >= 1) return this.endIntro();
     intro.pull = pull;
@@ -1731,6 +1740,66 @@ void main() {
     );
     this.camera.updateProjectionMatrix();
     this.dirty = true;
+  }
+
+  /**
+   * A slow push in from the overview towards the busiest part of the
+   * diorama (its tallest buildings, else the middle of the route), for the
+   * demo video. `k` runs 0–1; `turn` adds degrees around the usual corner.
+   */
+  detailShot(k: number, depth: number, turn: number) {
+    if (!this.film) this.startFilm();
+    const film = this.film!;
+    film.progress = 1;
+    film.wall = true;
+    const c = this.controls;
+    const home = c.target0.clone();
+    this.focus ??= this.busiest();
+    const target = home.clone().lerp(this.focus, 0.75 * k);
+    const reach = c.position0.distanceTo(home);
+    const usual = Math.acos((c.position0.y - home.y) / reach);
+    const homeAz = Math.atan2(c.position0.x - home.x, c.position0.z - home.z);
+    const az = homeAz + THREE.MathUtils.degToRad(turn);
+    // Dips a little lower as it closes in, for a more grounded view.
+    const polar = usual + 0.12 * k;
+    this.camera.position.set(
+      target.x + reach * Math.sin(polar) * Math.sin(az),
+      target.y + reach * Math.cos(polar),
+      target.z + reach * Math.sin(polar) * Math.cos(az),
+    );
+    this.camera.lookAt(target);
+    c.target.copy(target);
+    this.camera.zoom = c.zoom0 * Math.exp(Math.log(depth) * k);
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  private focus?: THREE.Vector3;
+
+  /** Where the most is going on, in world space. */
+  private busiest() {
+    const m = this.root.matrixWorld;
+    let x = 0,
+      z = 0,
+      w = 0;
+    for (const b of this.toy?.features?.buildings ?? []) {
+      if (b.wallTop < 15) continue;
+      let bx = 0,
+        bz = 0;
+      for (const [px, pz] of b.ring) {
+        bx += px;
+        bz += pz;
+      }
+      const bw = b.wallTop ** 2 * Math.abs(ringArea(b.ring));
+      x += (bx / b.ring.length) * bw;
+      z += (bz / b.ring.length) * bw;
+      w += bw;
+    }
+    // Level with the usual target, so pushing in never tips the view.
+    const level = (v: THREE.Vector3) => v.setY(this.controls.target0.y);
+    if (w > 0) return level(new THREE.Vector3(x / w, 0, z / w).applyMatrix4(m));
+    if (this.curve) return level(this.curve.getPointAt(0.5).applyMatrix4(m));
+    return this.controls.target0.clone();
   }
 
   /**

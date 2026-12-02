@@ -185,6 +185,39 @@ export class ClayGlobe {
     this.earth.rotation.y = -THREE.MathUtils.degToRad(city.lng) - Math.PI / 2;
   }
 
+  /** Turns the globe smoothly to face a city over `ms` (for the demo video). */
+  spinTo(city: CityGroup, ms: number) {
+    this.spinning = false;
+    const from = this.earth.rotation.y;
+    const want = -THREE.MathUtils.degToRad(city.lng) - Math.PI / 2;
+    const d = Math.atan2(Math.sin(want - from), Math.cos(want - from));
+    const t0 = performance.now();
+    return new Promise<void>((done) => {
+      const step = () => {
+        const now = performance.now();
+        const k = Math.min(1, (now - t0) / ms);
+        const e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
+        this.earth.rotation.y = from + d * e;
+        if (k < 1) requestAnimationFrame(step);
+        else done();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  /** Where a city's pin is on screen, relative to the canvas, or null. */
+  screenOf(city: CityGroup) {
+    const h = this.hits.find((x) => x.city === city);
+    if (!h) return null;
+    this.earth.updateMatrixWorld(true);
+    const p = h.head.getWorldPosition(new THREE.Vector3()).project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return {
+      x: r.left + ((p.x + 1) / 2) * r.width,
+      y: r.top + ((1 - p.y) / 2) * r.height,
+    };
+  }
+
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
