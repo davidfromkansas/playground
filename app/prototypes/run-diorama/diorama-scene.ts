@@ -1707,7 +1707,7 @@ void main() {
     intro.last = now;
     const goal = along(p);
     if (!intro.at) intro.at = goal.clone();
-    else intro.at.lerp(goal, 1 - Math.exp(-dt / 0.3));
+    else intro.at.lerp(goal, 1 - Math.exp(-dt / 0.2));
     // Head toward a point well down the rounded path, so the turn starts
     // before the corner arrives.
     const span = path[0].distanceTo(path[path.length - 1]) || 1;
@@ -1726,10 +1726,10 @@ void main() {
           Math.sin(want - intro.az),
           Math.cos(want - intro.az),
         );
-        // Ease toward the new heading, never faster than ~35° a second.
-        const max = THREE.MathUtils.degToRad(35) * dt;
+        // Ease toward the new heading, never faster than ~70° a second.
+        const max = THREE.MathUtils.degToRad(70) * dt;
         intro.az += THREE.MathUtils.clamp(
-          d * (1 - Math.exp(-dt / 0.7)),
+          d * (1 - Math.exp(-dt / 0.35)),
           -max,
           max,
         );
@@ -1760,16 +1760,18 @@ void main() {
     const behind = new THREE.Vector3(Math.sin(az), 0, Math.cos(az));
     const near = anchor
       .clone()
-      .addScaledVector(behind, fly * 1.6 * u)
-      .add(new THREE.Vector3(0, fly * u, 0));
+      // Close behind and above, so it feels like travelling with the ball
+      // (David, Dec 2).
+      .addScaledVector(behind, fly * 1.1 * u)
+      .add(new THREE.Vector3(0, fly * 0.85 * u, 0));
     // Aim a little ahead of the real ball, so it always stays in shot,
     // eased so its small wiggles don't shake the view.
     const ball = curve
       .getPointAt(Math.min(1, Math.max(0, this.film?.progress ?? p)))
       .applyMatrix4(this.root.matrixWorld);
-    const aim = ball.addScaledVector(behind, -40 * u);
+    const aim = ball.clone().addScaledVector(behind, -8 * u);
     if (!intro.look) intro.look = aim.clone();
-    else intro.look.lerp(aim, 1 - Math.exp(-dt / 0.25));
+    else intro.look.lerp(aim, 1 - Math.exp(-dt / 0.08));
     const ahead = intro.look.clone();
     // The overview, seen through a long lens from far away.
     const fovFar = 8;
@@ -1790,11 +1792,28 @@ void main() {
     const cam = this.chaseCam;
     cam.position.copy(from);
     cam.up.set(0, 1, 0);
-    cam.lookAt(look);
     cam.fov = THREE.MathUtils.lerp(55, fovFar, Math.pow(pull, 0.6));
     cam.near = Math.max(0.05, want * 0.02);
     cam.far = want + 400;
     cam.updateProjectionMatrix();
+    // Then, if the ball drifts toward the edge of the frame, turn toward it
+    // just enough to keep it inside the middle part of the picture.
+    const inShot = (target: THREE.Vector3) => {
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      const q = ball.clone().project(cam);
+      return q.z < 1 && Math.abs(q.x) < 0.2 && Math.abs(q.y) < 0.2;
+    };
+    if (!inShot(look)) {
+      let lo = 0,
+        hi = 1;
+      for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) / 2;
+        if (inShot(look.clone().lerp(ball, mid))) hi = mid;
+        else lo = mid;
+      }
+      cam.lookAt(look.clone().lerp(ball, hi));
+    }
     this.renderPass.camera = cam;
   }
 
