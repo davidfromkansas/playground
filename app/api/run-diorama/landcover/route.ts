@@ -37,8 +37,13 @@ const tileName = (lat: number, lng: number) => {
 export async function GET(req: NextRequest) {
   try {
     const who = await access(req);
-    // Guests must have signed in with Strava to use it.
-    if (!who || (who === "guest" && !req.cookies.get(TOKEN_COOKIE)))
+    // Guests viewing the owner's public runs may use it; guests with their
+    // own Strava sign-in (RUN_DIORAMA_GUEST_STRAVA) must have signed in.
+    const ownStrava = process.env.RUN_DIORAMA_GUEST_STRAVA === "1";
+    if (
+      !who ||
+      (who === "guest" && ownStrava && !req.cookies.get(TOKEN_COOKIE))
+    )
       return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     const q = req.nextUrl.searchParams;
     const [s, w, n, e] = ["s", "w", "n", "e"].map((k) => Number(q.get(k)));
