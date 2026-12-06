@@ -38,7 +38,7 @@ Play / Step / Randomize / Clear / tap   Settings (speed, plot size, density, res
 - A small pill in the top-right corner shows the live flower count. Desktop shows a floating control card in the top-left. Under 720px it becomes a Play button and a bottom sheet. The garden is light mode only: the page sets the `light` class and `color-scheme: light` on its root, so its panels and daylight scene stay light even when the rest of the site is dark.
 - No network requests, model calls or API routes.
 
-**Public access:** published (`public: true`). Anyone can open it without signing in at `/p/cellular-automota`; it needs no API routes. Share media: `public/share/cellular-automota.jpg` and `.mp4`. The `/prototypes/cellular-automota` URL stays behind the site password.
+**Public access:** published (`public: true`). Anyone can open it without signing in at `/p/cellular-automota`; it needs no API routes. Share media: `public/share/cellular-automota.jpg` and `.mp4`. The `/prototypes/cellular-automota` URL stays behind the site password. Gallery card: `public/thumbnails/cellular-automota.mp4` (960 px, muted, looping highlight demo) plays as the card hero, with the light thumbnail as its poster; it stays still under reduced motion.
 
 ## Key Dependencies
 

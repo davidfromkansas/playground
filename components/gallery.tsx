@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import Image from "next/image";
+import { HeroVideo } from "@/components/hero-video";
 export function Gallery({ items }: { items: Prototype[] }) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
@@ -147,9 +148,18 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
       : "/thumbnails/" + p.slug + "-" + theme + ".webp";
   return (
     <article className="prototype-card">
-      {p.hero ? (
+      {p.heroVideo ? (
+        // A player, not a link: its controls must not open the prototype.
         <div className="preview">
-          <HeroVideo slug={p.slug} title={p.title} />
+          <HeroVideo
+            src={"/thumbnails/" + p.slug + ".mp4"}
+            poster={
+              p.heroPoster
+                ? "/thumbnails/" + p.slug + "-poster.webp"
+                : image("light")
+            }
+            label={p.title + " demo"}
+          />
         </div>
       ) : (
         <Link
@@ -204,45 +214,5 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
         </Button>
       </div>
     </article>
-  );
-}
-
-// Muted looping demo with player controls. Starts by itself the first time it
-// scrolls into view (unless the visitor prefers reduced motion), pauses while
-// off screen, and never restarts a video the visitor paused.
-function HeroVideo({ slug, title }: { slug: string; title: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const video = ref.current;
-    if (!video) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let started = false;
-    let resume = false;
-    const seen = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        if ((!started && !still.matches) || resume)
-          video.play().catch(() => {});
-        started = true;
-        resume = false;
-      } else if (!video.paused) {
-        resume = true;
-        video.pause();
-      }
-    });
-    seen.observe(video);
-    return () => seen.disconnect();
-  }, []);
-  return (
-    <video
-      ref={ref}
-      src={"/thumbnails/" + slug + ".mp4"}
-      poster={"/thumbnails/" + slug + "-poster.webp"}
-      aria-label={title + " demo"}
-      controls
-      muted
-      loop
-      playsInline
-      preload="metadata"
-    />
   );
 }
