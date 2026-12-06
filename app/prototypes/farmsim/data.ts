@@ -1,5 +1,8 @@
-/** Where the live farm runs (Modal). Set after `modal deploy app/prototypes/farmsim/server/modal_app.py`. */
+/** Where the live farm runs (Modal, workspace davidfromkansas). See server/modal_app.py. */
 export const FARM_URL = "https://davidfromkansas--robofarm-one-farm.modal.run";
+
+/** The phone edition: same robots and physics, lighter meshes and textures. */
+export const PHONE_FARM_URL = "https://davidfromkansas--robofarm-one-farm-lite.modal.run";
 
 /** What a visitor can watch, in the order the crop moves through the dome. */
 export const STAGES = [

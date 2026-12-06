@@ -18,8 +18,13 @@ import mujoco
 LOOP_S = float(os.environ.get("ROBOFARM_LOOP_S", "380"))
 
 
+# "full" for desktops; "lite" for phones (same bodies, robots and physics, lighter visuals; see lite_farm.py)
+EDITION = os.environ.get("ROBOFARM_EDITION", "full")
+
+
 def prebuild(out):
   from facility_spec import FarmBuildConfig, build_farm_spec
+  import lite_farm
   t0 = time.time()
   spec, meta = build_farm_spec(FarmBuildConfig())
   model = spec.compile()
@@ -27,11 +32,17 @@ def prebuild(out):
   mujoco.mj_saveModel(model, os.path.join(out, "farm.mjb"))
   with open(os.path.join(out, "farm_meta.pkl"), "wb") as f:
     pickle.dump(meta, f)
-  print(f"prebuilt in {time.time() - t0:.0f}s", flush=True)
+  print(f"full farm built in {time.time() - t0:.0f}s", flush=True)
+  before, after = lite_farm.make_lite(spec, model, os.path.join(out, "lite_textures"))
+  lite = spec.compile()
+  assert (lite.nq, lite.nv, lite.nu, lite.nbody) == (model.nq, model.nv, model.nu, model.nbody)
+  mujoco.mj_saveModel(lite, os.path.join(out, "farm_lite.mjb"))
+  print(f"lite farm: decor triangles {before} -> {after}, built in {time.time() - t0:.0f}s", flush=True)
 
 
 def load(out):
-  model = mujoco.MjModel.from_binary_path(os.path.join(out, "farm.mjb"))
+  name = "farm_lite.mjb" if EDITION == "lite" else "farm.mjb"
+  model = mujoco.MjModel.from_binary_path(os.path.join(out, name))
   with open(os.path.join(out, "farm_meta.pkl"), "rb") as f:
     meta = pickle.load(f)
   return model, meta
@@ -81,6 +92,9 @@ def serve(out, model=None, meta=None):
     def Begin(self, title, *args, **kw):  # noqa: N802 (imgui name)
       if title.endswith("###CEAFarmControlCenter"):
         imgui.SetNextWindowCollapsed(True, imgui.Cond.FirstUseEver)
+        if EDITION == "lite":     # phones: no side panes, so keep it on screen at the left
+          imgui.SetNextWindowPos((8, 56), imgui.Cond.FirstUseEver)
+          imgui.SetNextWindowSize((360, 560), imgui.Cond.FirstUseEver)
       return imgui.Begin(title, *args, **kw)
 
   viewer_plugin.imgui = _FoldControlCenter()
@@ -91,14 +105,18 @@ def serve(out, model=None, meta=None):
     @messages.handler
     def on_build_gui(self, event: messages.BuildGuiEvent) -> None:
       self.window_open = True
+      if self._scene_tree is None and EDITION == "lite":
+        # Phones: the 330 px Scene Tree pane would cover the screen; start it hidden.
+        self._scene_tree = viewer_plugin.scene_tree.SceneTreePanel()
+        self._scene_tree.open = False
       return super().on_build_gui(event)
 
   sim = HostedSim()
   sim.meta = meta
   port = int(os.environ.get("STUDIO_PORT", "8001"))
   # Loopback only: the public side is front_proxy.py.
-  cfg = viewer_protocol.ViewerConfig(gfx="web", http_port=port, title="RoboFarm One", private=True)
-  launch_web.run(cfg, model=model, plugins=[App(Config(show_inspector=False)), *SIM_PLUGINS, sim, HostedViewer()])
+  cfg = viewer_protocol.ViewerConfig(gfx="web", http_port=port, title="RoboFarm One" + (" (phone)" if EDITION == "lite" else ""), private=True)
+  launch_web.run(cfg, model=model, plugins=[App(Config(show_inspector=False, show_options=EDITION != "lite")), *SIM_PLUGINS, sim, HostedViewer()])
 
 
 if __name__ == "__main__":

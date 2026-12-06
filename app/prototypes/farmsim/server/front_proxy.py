@@ -55,6 +55,10 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
   return ws
 
 
+def _is_phone(ua: str) -> bool:
+  return "iPhone" in ua or ("Android" in ua and "Mobile" in ua)
+
+
 WAKING = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3">
 <title>RoboFarm One is waking up</title>
@@ -68,6 +72,9 @@ p{opacity:.7;margin:.4em 0 0}</style></head>
 async def handle_http(request: web.Request) -> web.StreamResponse:
   if request.headers.get("Upgrade", "").lower() == "websocket":
     return await handle_ws(request)
+  phone_url = os.environ.get("PHONE_URL")
+  if phone_url and request.path == "/" and _is_phone(request.headers.get("User-Agent", "")):
+    raise web.HTTPFound(phone_url)        # phones get the lighter farm
   ready = await _upstream_ready()
   if request.path == "/healthz":
     return web.Response(text="ok" if ready else "starting", status=200 if ready else 503)
