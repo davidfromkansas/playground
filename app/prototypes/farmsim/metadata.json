@@ -1,0 +1,9 @@
+{
+  "title": "FarmSim",
+  "description": "Walk into RoboFarm One, a live robot indoor-farm simulation under a glass dome, running on a server and streamed to your browser.",
+  "tags": ["Simulation", "3D", "Robotics"],
+  "createdAt": "2026-12-06",
+  "updatedAt": "2026-12-06T19:40:00Z",
+  "hidden": false,
+  "public": false
+}
