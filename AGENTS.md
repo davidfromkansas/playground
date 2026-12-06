@@ -81,7 +81,7 @@ PostHog is set up once in the shared foundation, so every prototype already gets
 
 ## Images and workflow
 
-- Cards use static light and dark images switched with CSS. Keep the missing-image fallback. Never embed prototype iframes in the gallery.
+- Cards use static light and dark images switched with CSS. Keep the missing-image fallback. A card can instead show a muted looping demo: add `public/thumbnails/<slug>.mp4` (H.264, about 960px wide, no audio, faststart, aim under 6 MB) and optionally a `public/thumbnails/<slug>-poster.webp` still (otherwise the light thumbnail is the poster); the registry sets `heroVideo`. It renders with player controls, outside the card link. Never embed prototype iframes in the gallery.
 - Install Chromium with `npx playwright install chromium`, or set CHROMIUM_PATH to an installed binary. Run `npm run thumbnails -- --slug terrain-lab` for one, `npm run thumbnails -- slug-one slug-two` for several, `npm run thumbnails -- --missing` for incomplete pairs, or `npm run thumbnails` for all. The script builds and starts a disposable loopback production server and signs in with an ephemeral password.
 - Mark the visual subject with data-thumbnail when useful. Capture a new prototype and regenerate both theme images after every visual change in the same commit. Global style edits require a full recapture. Open the captured images before committing.
 - Run `npm run lint`, `npm run typecheck`, and `npm run build`. Verify production access with a fresh browser session. Never ship a bypass password, secret in client code, or a client-only login.

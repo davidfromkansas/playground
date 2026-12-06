@@ -70,6 +70,7 @@ export function discover() {
         slug,
         preview: hasImage("light") && hasImage("dark"),
         heroVideo: existsSync("public/thumbnails/" + slug + ".mp4"),
+        heroPoster: existsSync("public/thumbnails/" + slug + "-poster.webp"),
       };
     });
   const all = [...web, ...discoverIos()];

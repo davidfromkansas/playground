@@ -17,6 +17,8 @@ export interface Prototype {
   video?: boolean;
   /** Web only: public/thumbnails/<slug>.mp4 plays as the gallery card hero. */
   heroVideo?: boolean;
+  /** Web only: public/thumbnails/<slug>-poster.webp is the card video's still. */
+  heroPoster?: boolean;
   /** iOS only: TestFlight invite link, if shared. */
   testflight?: string;
 }

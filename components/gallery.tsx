@@ -148,35 +148,44 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
       : "/thumbnails/" + p.slug + "-" + theme + ".webp";
   return (
     <article className="prototype-card">
-      <Link
-        className={ios ? "preview phone" : "preview"}
-        href={href}
-        aria-label={"Open " + p.title}
-      >
-        {p.heroVideo ? (
+      {p.heroVideo ? (
+        // A player, not a link: its controls must not open the prototype.
+        <div className="preview">
           <HeroVideo
             src={"/thumbnails/" + p.slug + ".mp4"}
-            poster={image("light")}
+            poster={
+              p.heroPoster
+                ? "/thumbnails/" + p.slug + "-poster.webp"
+                : image("light")
+            }
             label={p.title + " demo"}
           />
-        ) : p.preview && !failed ? (
-          ["light", "dark"].map((theme) => (
-            <Image
-              key={theme}
-              className={
-                theme === "dark" ? "hidden dark:block" : "block dark:hidden"
-              }
-              src={image(theme)}
-              alt={p.title + " preview"}
-              width={ios ? 390 : 960}
-              height={ios ? 844 : 560}
-              onError={() => setFailed(true)}
-            />
-          ))
-        ) : (
-          <span>No preview yet</span>
-        )}
-      </Link>
+        </div>
+      ) : (
+        <Link
+          className={ios ? "preview phone" : "preview"}
+          href={href}
+          aria-label={"Open " + p.title}
+        >
+          {p.preview && !failed ? (
+            ["light", "dark"].map((theme) => (
+              <Image
+                key={theme}
+                className={
+                  theme === "dark" ? "hidden dark:block" : "block dark:hidden"
+                }
+                src={image(theme)}
+                alt={p.title + " preview"}
+                width={ios ? 390 : 960}
+                height={ios ? 844 : 560}
+                onError={() => setFailed(true)}
+              />
+            ))
+          ) : (
+            <span>No preview yet</span>
+          )}
+        </Link>
+      )}
       <div className="card-info">
         <div className="chips">
           {p.tags.map((t) => (
