@@ -147,31 +147,35 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
       : "/thumbnails/" + p.slug + "-" + theme + ".webp";
   return (
     <article className="prototype-card">
-      <Link
-        className={ios ? "preview phone" : "preview"}
-        href={href}
-        aria-label={"Open " + p.title}
-      >
-        {p.hero ? (
+      {p.hero ? (
+        <div className="preview">
           <HeroVideo slug={p.slug} title={p.title} />
-        ) : p.preview && !failed ? (
-          ["light", "dark"].map((theme) => (
-            <Image
-              key={theme}
-              className={
-                theme === "dark" ? "hidden dark:block" : "block dark:hidden"
-              }
-              src={image(theme)}
-              alt={p.title + " preview"}
-              width={ios ? 390 : 960}
-              height={ios ? 844 : 560}
-              onError={() => setFailed(true)}
-            />
-          ))
-        ) : (
-          <span>No preview yet</span>
-        )}
-      </Link>
+        </div>
+      ) : (
+        <Link
+          className={ios ? "preview phone" : "preview"}
+          href={href}
+          aria-label={"Open " + p.title}
+        >
+          {p.preview && !failed ? (
+            ["light", "dark"].map((theme) => (
+              <Image
+                key={theme}
+                className={
+                  theme === "dark" ? "hidden dark:block" : "block dark:hidden"
+                }
+                src={image(theme)}
+                alt={p.title + " preview"}
+                width={ios ? 390 : 960}
+                height={ios ? 844 : 560}
+                onError={() => setFailed(true)}
+              />
+            ))
+          ) : (
+            <span>No preview yet</span>
+          )}
+        </Link>
+      )}
       <div className="card-info">
         <div className="chips">
           {p.tags.map((t) => (
@@ -203,18 +207,27 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
   );
 }
 
-// Muted looping demo for the card. Plays only while on screen, and shows the
-// still poster instead when the visitor prefers reduced motion.
+// Muted looping demo with player controls. Starts by itself the first time it
+// scrolls into view (unless the visitor prefers reduced motion), pauses while
+// off screen, and never restarts a video the visitor paused.
 function HeroVideo({ slug, title }: { slug: string; title: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let started = false;
+    let resume = false;
     const seen = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && !still.matches)
-        video.play().catch(() => {});
-      else video.pause();
+      if (entry.isIntersecting) {
+        if ((!started && !still.matches) || resume)
+          video.play().catch(() => {});
+        started = true;
+        resume = false;
+      } else if (!video.paused) {
+        resume = true;
+        video.pause();
+      }
     });
     seen.observe(video);
     return () => seen.disconnect();
@@ -225,6 +238,7 @@ function HeroVideo({ slug, title }: { slug: string; title: string }) {
       src={"/thumbnails/" + slug + ".mp4"}
       poster={"/thumbnails/" + slug + "-poster.webp"}
       aria-label={title + " demo"}
+      controls
       muted
       loop
       playsInline
