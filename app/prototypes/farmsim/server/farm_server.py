@@ -73,16 +73,24 @@ def serve(out, model=None, meta=None):
   from mujoco.studio.app.plugins import Config
   imgui = viewer_plugin.imgui
 
+  class _FoldControlCenter:
+    """imgui, except the Control Center window is created folded (visitors land on the farm itself)."""
+    def __getattr__(self, name):
+      return getattr(imgui, name)
+
+    def Begin(self, title, *args, **kw):  # noqa: N802 (imgui name)
+      if title.endswith("###CEAFarmControlCenter"):
+        imgui.SetNextWindowCollapsed(True, imgui.Cond.FirstUseEver)
+      return imgui.Begin(title, *args, **kw)
+
+  viewer_plugin.imgui = _FoldControlCenter()
+
   class HostedViewer(viewer_plugin.ViewerPlugin):
-    """Visitors land on the farm itself: the Control Center starts folded and can never be lost."""
-    _fold_frames = 0
+    """The Control Center can't be closed for good: with one shared farm it would vanish for every visitor."""
 
     @messages.handler
     def on_build_gui(self, event: messages.BuildGuiEvent) -> None:
-      self.window_open = True      # closing it with X would remove it for every later visitor
-      if self._fold_frames < 30 and imgui.GetIO().DisplaySize[0] > 0:   # first frames a browser sees
-        imgui.SetNextWindowCollapsed(True, imgui.Cond.Always)
-        self._fold_frames += 1
+      self.window_open = True
       return super().on_build_gui(event)
 
   sim = HostedSim()
