@@ -1,0 +1,5 @@
+#include "Base.xcconfig"
+
+// Release builds (TestFlight and App Store) send analytics.
+// This is PostHog's public project token, the same one the website ships to browsers.
+POSTHOG_PROJECT_TOKEN = phc_viLvbkBDQktaqdPaKBWpN4yPqNmgJF2zftrNXix5SXQR

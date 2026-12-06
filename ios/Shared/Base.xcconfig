@@ -1,0 +1,7 @@
+// Shared settings for every playground iOS app.
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+// Your Apple team ID lives in Local.xcconfig, which is not committed.
+// Copy Local.xcconfig.example to Local.xcconfig and fill it in once per Mac.
+#include? "Local.xcconfig"

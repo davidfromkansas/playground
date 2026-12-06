@@ -1,0 +1,4 @@
+#include "Base.xcconfig"
+
+// Debug builds (simulator and Xcode runs) send no analytics.
+POSTHOG_PROJECT_TOKEN =
