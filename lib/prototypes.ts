@@ -15,6 +15,8 @@ export interface Prototype {
   screens?: number;
   /** iOS only: a demo recording exists. */
   video?: boolean;
+  /** Web only: public/thumbnails/<slug>.mp4 plays as the gallery card hero. */
+  heroVideo?: boolean;
   /** iOS only: TestFlight invite link, if shared. */
   testflight?: string;
 }
