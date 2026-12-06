@@ -20,6 +20,7 @@ LOOP_S = float(os.environ.get("ROBOFARM_LOOP_S", "380"))
 
 # "full" for desktops; "lite" for phones (same bodies, robots and physics, lighter visuals; see lite_farm.py)
 EDITION = os.environ.get("ROBOFARM_EDITION", "full")
+ARENA_MB = int(os.environ.get("ROBOFARM_ARENA_MB", "96"))
 
 
 def prebuild(out):
@@ -27,6 +28,9 @@ def prebuild(out):
   import lite_farm
   t0 = time.time()
   spec, meta = build_farm_spec(FarmBuildConfig())
+  # MuJoCo's automatic sizing reserves a 276 MB physics scratch area; a full run peaks near 10 MB.
+  # Every browser allocates it too, which alone overflows a phone's 768 MB limit.
+  spec.memory = ARENA_MB * 1024 * 1024
   model = spec.compile()
   os.makedirs(out, exist_ok=True)
   mujoco.mj_saveModel(model, os.path.join(out, "farm.mjb"))

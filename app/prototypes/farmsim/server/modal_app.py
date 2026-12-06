@@ -35,6 +35,7 @@ image = (
     .add_local_file(os.path.join(HERE, "farm_server.py"), "/srv/farm_server.py", copy=True)
     .add_local_file(os.path.join(HERE, "front_proxy.py"), "/srv/front_proxy.py", copy=True)
     .add_local_file(os.path.join(HERE, "lite_farm.py"), "/srv/lite_farm.py", copy=True)
+    .add_local_file(os.path.join(HERE, "bench.py"), "/srv/bench.py", copy=True)
     # Build and compile both farms once, in the image, so a cold start only loads one (~40 s, not ~3 min).
     .run_commands("cd /srv && MUJOCO_GL=egl ROBOFARM_ROOT=/robofarmsim PYTHONPATH=/srv python farm_server.py prebuild /srv/out")
     .env({"MUJOCO_GL": "egl", "ROBOFARM_ROOT": "/robofarmsim", "PYTHONUNBUFFERED": "1"})
@@ -71,3 +72,14 @@ def farm():
 def farm_lite():
   """The phone edition: same robots and physics, lighter meshes and textures, simpler screen."""
   _start("lite")
+
+
+# Speed checks: `modal run app/prototypes/farmsim/server/modal_app.py::bench_cpu` (or ::bench_gpu).
+@app.function(image=image, cpu=4.0, memory=6144, timeout=900)
+def bench_cpu():
+  subprocess.run(["python", "/srv/bench.py", "/srv/out", "20"], check=True)
+
+
+@app.function(image=image, cpu=4.0, memory=6144, gpu="L4", timeout=900)
+def bench_gpu():
+  subprocess.run(["python", "/srv/bench.py", "/srv/out", "20"], check=True)
