@@ -22,7 +22,7 @@ import {
  * summary lines for the same run. Also hands over the Google
  * Map Tiles key (GOOGLE_MAP_TILES_KEY). Signed-in only, until Run Diorama
  * is published: then guests see the owner's archive with the places he runs
- * from most cut out (../privacy.ts), and the Google key.
+ * from most left out (../privacy.ts), and the Google key.
  *
  * `strava` is "off" (not set up), "available" (set up, not connected in this
  * browser), "connected", or "error" (connected but Strava failed this time).
@@ -117,7 +117,7 @@ export async function GET(req: NextRequest) {
 const noStore = { "Cache-Control": "private, no-store" };
 
 let shown: { from: Run[]; runs: Run[] } | null = null;
-/** The owner's saved and archived runs with his frequent spots cut out. */
+/** The owner's saved and archived runs with his private places left out. */
 async function showcase(): Promise<Run[]> {
   const archive = await archiveRuns();
   // Recomputed only when the archive (cached 10 minutes) is reloaded.
