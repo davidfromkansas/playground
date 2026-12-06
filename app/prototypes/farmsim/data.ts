@@ -1,8 +1,8 @@
 /** Where the live farm runs (Modal, workspace davidfromkansas). See server/modal_app.py. */
-export const FARM_URL = "https://davidfromkansas--robofarm-one-farm.modal.run";
+export const FARM_URL = "https://davidfromkansas--robofarm-one-farm.us-east.modal.run";
 
 /** The phone edition: same robots and physics, lighter meshes and textures. */
-export const PHONE_FARM_URL = "https://davidfromkansas--robofarm-one-farm-lite.modal.run";
+export const PHONE_FARM_URL = "https://davidfromkansas--robofarm-one-farm-lite.us-east.modal.run";
 
 /** What a visitor can watch, in the order the crop moves through the dome. */
 export const STAGES = [

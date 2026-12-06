@@ -44,7 +44,7 @@ app = modal.App("robofarm-one")
 
 
 WORKSPACE = os.environ.get("MODAL_WORKSPACE", "davidfromkansas")
-PHONE_URL = f"https://{WORKSPACE}--robofarm-one-farm-lite.modal.run"
+PHONE_URL = f"https://{WORKSPACE}--robofarm-one-farm-lite.us-east.modal.run"
 
 
 def _start(edition: str, phone_url: str = "") -> None:

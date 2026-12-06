@@ -8,6 +8,7 @@ Sits in front of MuJoCo Studio's web viewer (which listens on loopback only) and
 import asyncio
 import gzip
 import os
+import urllib.parse
 
 import aiohttp
 from yarl import URL
@@ -39,7 +40,7 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
     return web.Response(status=403, text="uploads are off on the public farm\n")
   ws = web.WebSocketResponse(max_msg_size=0, compress=False)
   await ws.prepare(request)
-  url = UP.replace("http", "ws", 1) + request.raw_path
+  url = UP.replace("http", "ws", 1) + _upstream_path(request)
   async with aiohttp.ClientSession() as s:
     async with s.ws_connect(URL(url, encoded=True), max_msg_size=0, compress=0) as up:
       async def pump(src, dst):
@@ -53,6 +54,13 @@ async def handle_ws(request: web.Request) -> web.StreamResponse:
         await dst.close(code=src.close_code or 1000)
       await asyncio.gather(pump(ws, up), pump(up, ws), return_exceptions=True)
   return ws
+
+
+def _upstream_path(request: web.Request) -> str:
+  """Studio's server matches file names literally, so send `[` not `%5B` (browsers and proxies differ)."""
+  raw = request.raw_path
+  path, sep, query = raw.partition("?")
+  return urllib.parse.unquote(path).replace(" ", "%20") + sep + query
 
 
 def _is_phone(ua: str) -> bool:
@@ -91,7 +99,7 @@ async def handle_http(request: web.Request) -> web.StreamResponse:
       body = _gz_cache.get(key)
       hdrs = None
       if body is None:
-        async with aiohttp.ClientSession(auto_decompress=False) as s, s.get(URL(UP + request.raw_path, encoded=True)) as r:
+        async with aiohttp.ClientSession(auto_decompress=False) as s, s.get(URL(UP + _upstream_path(request), encoded=True)) as r:
           raw = await r.read()
           if r.status != 200:
             return web.Response(status=r.status, body=raw)
@@ -107,7 +115,7 @@ async def handle_http(request: web.Request) -> web.StreamResponse:
     resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if "crc32" in q else "no-store"
     return resp
   async with aiohttp.ClientSession(auto_decompress=False) as s:
-    async with s.request(request.method, URL(UP + request.raw_path, encoded=True), data=await request.read() if request.can_read_body else None) as r:
+    async with s.request(request.method, URL(UP + _upstream_path(request), encoded=True), data=await request.read() if request.can_read_body else None) as r:
       raw = await r.read()
       resp = web.Response(status=r.status, body=raw)
       for k, v in r.headers.items():

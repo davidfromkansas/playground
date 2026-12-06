@@ -12,7 +12,7 @@ A front page for RoboFarm One, the robot indoor-farm simulation from `davidfromk
  /p/farmsim (this page, Vercel)
    │ "Enter the live farm"
    ▼
- https://davidfromkansas--robofarm-one-farm.modal.run
+ https://davidfromkansas--robofarm-one-farm.us-east.modal.run
    │  GET /            ─────────────►  front_proxy.py :8000 (aiohttp)
    │  GET /model?...   ─────────────►    · "waking up" page until Studio answers
    │  WS  /ui, /state  ◄────────────►    · gzips each 64 MiB scene chunk once, cacheable by crc32

@@ -7,8 +7,9 @@ import mujoco
 import numpy as np
 
 KEEP = float(os.environ.get("LITE_KEEP", "0.12"))     # fraction of triangles kept on visual-only meshes
+FOLIAGE_KEEP = float(os.environ.get("LITE_FOLIAGE_KEEP", "0.3"))
 MIN_TRIS = 24
-TEX_MAX = int(os.environ.get("LITE_TEX", "256"))     # longest texture side
+TEX_MAX = int(os.environ.get("LITE_TEX", "128"))     # longest texture side
 
 
 def _quat_rot(q):
@@ -28,7 +29,7 @@ def _simplify(pos, nrm, uv, faces, keep):
   # Positions drive the error; normals and UVs are carried by the kept vertices.
   ext = float(np.ptp(pos, axis=0).max()) or 1.0
   # error is relative to the mesh size: cap it at ~1.5 cm so big merged meshes keep small parts
-  n = mo.simplify(out, idx, pos.astype(np.float32), target_index_count=target, target_error=min(0.02, 0.015 / ext))
+  n = mo.simplify(out, idx, pos.astype(np.float32), target_index_count=target, target_error=min(0.05, float(os.environ.get("LITE_ERR_M", "0.015")) / ext))
   if n < 3:
     return pos, nrm, uv, faces
   tri = out[:n].reshape(-1, 3)
@@ -81,8 +82,11 @@ def make_lite(spec, model, tex_dir):
     pos, nrm, uv, faces = _mesh_arrays(m, i)
     before += len(faces)
     a0 = _area(pos, faces)
-    pos2, nrm2, uv2, faces2 = _simplify(pos, nrm, uv, faces, KEEP)
-    if _area(pos2, faces2) < 0.6 * a0:      # simplification ate the shape: keep the original
+    # Foliage is thousands of small separate leaves: thinning it removes leaves, which reads fine on a
+    # phone. Everything else must keep its shape.
+    foliage = "_pl_" in name or "foliage" in name
+    pos2, nrm2, uv2, faces2 = _simplify(pos, nrm, uv, faces, FOLIAGE_KEEP if foliage else KEEP)
+    if _area(pos2, faces2) < (0.2 if foliage else 0.6) * a0:      # simplification ate the shape: keep the original
       after += len(faces)
       continue
     pos, nrm, uv, faces = pos2, nrm2, uv2, faces2
