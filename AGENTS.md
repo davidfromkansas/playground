@@ -14,6 +14,8 @@ The owner starts work with the `/playground <idea>` skill. Its source is `skills
 
 ## Start a prototype
 
+These steps are for web prototypes. For an iOS or iPhone app, follow Local setup, then the iOS apps section below.
+
 1. Follow Local setup, then start on a new branch from current main. Run `npm ci` at the repository root. Install additional dependencies there only when the requested feature needs them.
 2. Create `app/prototypes/<kebab-case-slug>/` with a thin `page.tsx`, `metadata.json`, and `HOW_IT_WORKS.md`. Build the requested prototype directly in code. Do not add an in-app creation button or creation API.
 3. Follow every rule below. Run `npm run dev` for local development. The registry discovers folders at startup and build time. Restart development after adding a folder or editing metadata.
@@ -85,6 +87,61 @@ PostHog is set up once in the shared foundation, so every prototype already gets
 - Run `npm run lint`, `npm run typecheck`, and `npm run build`. Verify production access with a fresh browser session. Never ship a bypass password, secret in client code, or a client-only login.
 - Push the branch and open a PR. Check the build and branch preview. Finish with the preview URL so the owner can open it on a phone. State a deployment blocker if there is one. Do not present a predicted URL as live.
 - When fixing a problem, add its reusable lesson here. Keep rules specific to observed failures.
+
+## iOS apps (native, Xcode)
+
+Use this track when the owner asks for an iOS or iPhone app. Every rule above about naming, Mobbin research, documentation, analytics, privacy and pull requests still applies; this section replaces the web-only rules (Next.js structure, components/ui, Tailwind tokens, thumbnails). iOS builds need a Mac with Xcode. An agent without a Mac can write the code but must say plainly that it could not build, run or screenshot the app.
+
+**One-time Mac setup (owner):** install XcodeGen with `brew install xcodegen`, then copy `ios/Shared/Local.xcconfig.example` to `ios/Shared/Local.xcconfig` and set the Apple team ID. Simulator builds work without it; device, TestFlight and App Store builds need it. Agents that support MCP may also use XcodeBuildMCP (`npx -y xcodebuildmcp@latest mcp`) for builds, simulator control, taps and screenshots. The plain commands below always work.
+
+**Create the app:** run `scripts/new-ios-app.sh <slug> "<Name>"`. It copies `ios/_template/` to `ios/<slug>/`, names the Xcode target in PascalCase, sets the bundle ID `com.davidfromkansas.playground.<slug without dashes>`, and fills in `metadata.json`. Never edit `ios/_template/` for a single app, and never edit another app's folder.
+
+**Project files:** edit `ios/<slug>/project.yml`, never the generated `.xcodeproj` (it is gitignored). Run `xcodegen` in `ios/<slug>/` after creating the app, editing `project.yml`, or adding or removing files. Settings shared by every app live in `ios/Shared/*.xcconfig`.
+
+**Build and run** (pick an available iPhone from `xcrun simctl list devices available iPhone`):
+
+```bash
+cd ios/<slug> && xcodegen
+xcrun simctl boot "<iPhone name>" || true
+xcodebuild -scheme <Target> -destination "platform=iOS Simulator,name=<iPhone name>" -derivedDataPath build build
+xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/<Target>.app
+xcrun simctl launch booted <bundle id>
+```
+
+Fix every build error and warning you introduced. Add unit tests for pure logic when the app has any, and run them with `xcodebuild test`.
+
+**Design:**
+- SwiftUI, iOS 18 and later, iPhone first. Follow Apple's Human Interface Guidelines and prefer system components: NavigationStack, List, Form, TabView, sheets, toolbars and searchable.
+- Use SF Symbols, system fonts with Dynamic Type text styles, and semantic colors such as `.primary`, `.secondary`, `Color(.systemBackground)` and the app's accent color. No hardcoded colors or fixed font sizes.
+- Support light and dark mode, all Dynamic Type sizes, safe areas, VoiceOver labels on icon-only controls, 44×44pt touch targets, and Reduce Motion. Use haptics sparingly.
+- Build only what the owner asked for. Keep one clear primary action per screen.
+- Search Mobbin with platform `ios` for references.
+
+**Code structure:** the `@main` app file stays thin. Put views in `Sources/Views/`, models and pure logic in `Sources/Models/`, and give each meaningful view its own file. Use `@Observable` models, keep UI state on the main actor, and use Swift concurrency instead of callbacks. Persist with SwiftData or `@AppStorage`, and handle missing or invalid saved data without crashing.
+
+**Secrets and AI:** never put API keys or secrets in an app, since anyone can extract them. If an app needs a model call, ask the owner before adding a server route in `app/api/<slug>/` for it.
+
+**Analytics (PostHog):** `Sources/Analytics.swift` already sets up screen views, taps, lifecycle events, session replay (typing visible, secure fields masked), crash reporting and feature flags, tagged with `prototype` and `platform: ios`. Only Release builds (TestFlight and App Store) send data; Debug builds stay silent. Add `.postHogScreenView("<Screen>")` to each main screen, record meaningful actions with `Analytics.capture("<action>", [...])`, read flags with `PostHogSDK.shared.isFeatureEnabled("<slug>-<flag>")`, and report handled errors with `PostHogSDK.shared.captureException(error)`.
+
+**Screenshots and demo:** the gallery card and `/ios/<slug>` page use files in `public/ios-media/<slug>/`:
+- Set a clean status bar first: `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4`.
+- Capture two to four key screens in both themes. Switch with `xcrun simctl ui booted appearance light` (or `dark`), then save `xcrun simctl io booted screenshot public/ios-media/<slug>/screen-<n>-<light|dark>.png`. Screen 1 is the card image.
+- Record a 10 to 20 second demo of the main interaction with `xcrun simctl io booted recordVideo --codec=h264 public/ios-media/<slug>/demo.mp4`, and stop it with Ctrl+C (SIGINT).
+- Open and inspect every image and the video before committing. Recapture after visual changes.
+
+**Ship:** open a pull request as for web prototypes. GitHub builds every iOS app on a Mac as part of the checks. Finish with the preview link to `/ios/<slug>` so the owner can see the screenshots and demo on a phone.
+
+**TestFlight (only when the owner asks):** increase `CURRENT_PROJECT_VERSION` in `project.yml`, then from `ios/<slug>/` run:
+
+```bash
+xcodegen
+xcodebuild -scheme <Target> -configuration Release -destination "generic/platform=iOS" -archivePath build/<Target>.xcarchive -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/<Target>.xcarchive -exportOptionsPlist ../Shared/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
+```
+
+This needs Xcode signed in to the owner's Apple account and the team ID in `Local.xcconfig`. If the upload fails because the app doesn't exist in App Store Connect, ask the owner to create it there once with the same bundle ID, then retry. When the owner shares a public TestFlight link, put it in `metadata.json` as `testflight`.
+
+**Metadata:** iOS apps use the same `metadata.json` shape as web prototypes plus `"testflight": ""`. `public` has no effect for iOS apps.
 
 ## Lessons
 

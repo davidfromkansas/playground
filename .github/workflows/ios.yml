@@ -1,0 +1,38 @@
+name: iOS apps
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "scripts/new-ios-app.sh"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          latest="$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build every iOS app for the simulator
+        run: |
+          set -euo pipefail
+          for dir in ios/*/; do
+            [ -f "$dir/project.yml" ] || continue
+            echo "::group::Build $dir"
+            (
+              cd "$dir"
+              xcodegen
+              scheme="$(sed -n 's/^name: //p' project.yml)"
+              xcodebuild -quiet -scheme "$scheme" \
+                -destination "generic/platform=iOS Simulator" \
+                -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+            )
+            echo "::endgroup::"
+          done

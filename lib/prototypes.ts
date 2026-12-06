@@ -10,4 +10,11 @@ export interface Prototype {
   public: boolean;
   slug: string;
   preview: boolean;
+  platform: "web" | "ios";
+  /** iOS only: number of light/dark simulator screenshot pairs. */
+  screens?: number;
+  /** iOS only: a demo recording exists. */
+  video?: boolean;
+  /** iOS only: TestFlight invite link, if shared. */
+  testflight?: string;
 }

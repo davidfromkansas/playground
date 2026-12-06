@@ -139,11 +139,17 @@ export function Gallery({ items }: { items: Prototype[] }) {
 }
 function PrototypeCard({ item: p }: { item: Prototype }) {
   const [failed, setFailed] = useState(false);
+  const ios = p.platform === "ios";
+  const href = (ios ? "/ios/" : "/prototypes/") + p.slug;
+  const image = (theme: string) =>
+    ios
+      ? "/ios-media/" + p.slug + "/screen-1-" + theme + ".png"
+      : "/thumbnails/" + p.slug + "-" + theme + ".webp";
   return (
     <article className="prototype-card">
       <Link
-        className="preview"
-        href={"/prototypes/" + p.slug}
+        className={ios ? "preview phone" : "preview"}
+        href={href}
         aria-label={"Open " + p.title}
       >
         {p.preview && !failed ? (
@@ -153,10 +159,10 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
               className={
                 theme === "dark" ? "hidden dark:block" : "block dark:hidden"
               }
-              src={"/thumbnails/" + p.slug + "-" + theme + ".webp"}
+              src={image(theme)}
               alt={p.title + " preview"}
-              width={960}
-              height={560}
+              width={ios ? 390 : 960}
+              height={ios ? 844 : 560}
               onError={() => setFailed(true)}
             />
           ))
@@ -169,6 +175,7 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
           {p.tags.map((t) => (
             <span key={t}>{t}</span>
           ))}
+          {ios && <span>iOS app</span>}
           {p.hidden && <span>Hidden</span>}
         </div>
         <h3>{p.title}</h3>
@@ -184,8 +191,8 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
           }).format(new Date(p.updatedAt))}
         </div>
         <Button asChild className="open">
-          <Link href={"/prototypes/" + p.slug}>
-            Open prototype
+          <Link href={href}>
+            {ios ? "View app" : "Open prototype"}
             <ArrowUpRight />
           </Link>
         </Button>

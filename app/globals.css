@@ -283,6 +283,12 @@ h1 > span {
   height: 100%;
   object-fit: cover;
 }
+.preview.phone img {
+  width: auto;
+  max-height: 100%;
+  padding: 20px 0;
+  object-fit: contain;
+}
 .card-info {
   padding: clamp(24px, 3vw, 44px);
   align-self: center;

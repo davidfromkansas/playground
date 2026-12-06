@@ -1,0 +1,10 @@
+{
+  "title": "Template Display Name",
+  "description": "Describe the app in one plain sentence.",
+  "tags": ["ios"],
+  "createdAt": "2026-12-05",
+  "updatedAt": "2026-12-05T00:00:00Z",
+  "hidden": false,
+  "public": false,
+  "testflight": ""
+}
