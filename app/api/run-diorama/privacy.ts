@@ -8,7 +8,7 @@ import type { LatLng, Run } from "@/app/prototypes/run-diorama/types";
 /**
  * Hides the places David runs from most (home, work, a regular hotel) before
  * his runs are shown to the public, like Strava's privacy zones but found
- * automatically, so no address is ever typed or stored anywhere.
+ * automatically. Used only when RUN_DIORAMA_HIDDEN_PLACES is not set.
  *
  * 1. Every run's start and end point is a candidate. One with at least
  *    MIN_VISITS starts/ends within CLUSTER_M of it is a frequent spot.
@@ -88,12 +88,43 @@ export function trim(track: LatLng[], zones: Zone[]): LatLng[] | null {
   return bestLen >= MIN_KEEP_M ? best : null;
 }
 
+/** How close a run may come to a hidden place before it is left out. */
+const PLACE_M = 500;
+
 /**
- * The owner's runs as the public may see them: frequent spots cut out,
- * heart rate left off, distance and climb kept as Strava recorded them.
+ * Places David chose to keep private, from RUN_DIORAMA_HIDDEN_PLACES
+ * ("lat,lng;lat,lng"), so no address is stored in this public repository.
  */
-export function publicRuns(runs: Run[], salt: string): Run[] {
+export function hiddenPlaces(raw = process.env.RUN_DIORAMA_HIDDEN_PLACES) {
+  return (raw ?? "")
+    .split(";")
+    .map((pair) => pair.split(",").map(Number))
+    .filter(
+      (p): p is [number, number] =>
+        p.length === 2 && p.every((n) => Number.isFinite(n)),
+    );
+}
+
+/**
+ * The owner's runs as the public may see them, heart rate left off. With
+ * hidden places set, every whole run that comes within PLACE_M of one is
+ * left out and the rest are shown in full; without them, frequent spots are
+ * found and cut out automatically (below).
+ */
+export function publicRuns(
+  runs: Run[],
+  salt: string,
+  places: LatLng[] = hiddenPlaces(),
+): Run[] {
   const tracks = runs.map((r) => decodePolyline(r.polyline));
+  if (places.length)
+    return runs
+      .filter(
+        (_, i) =>
+          tracks[i].length > 0 &&
+          !tracks[i].some((p) => places.some((h) => meters(p, h) < PLACE_M)),
+      )
+      .map((r) => ({ ...r, heartRate: undefined }));
   const zones = findZones(tracks, salt);
   const out: Run[] = [];
   runs.forEach((r, i) => {
