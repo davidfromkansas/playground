@@ -152,7 +152,9 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
         href={href}
         aria-label={"Open " + p.title}
       >
-        {p.preview && !failed ? (
+        {p.hero ? (
+          <HeroVideo slug={p.slug} title={p.title} />
+        ) : p.preview && !failed ? (
           ["light", "dark"].map((theme) => (
             <Image
               key={theme}
@@ -198,5 +200,35 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
         </Button>
       </div>
     </article>
+  );
+}
+
+// Muted looping demo for the card. Plays only while on screen, and shows the
+// still poster instead when the visitor prefers reduced motion.
+function HeroVideo({ slug, title }: { slug: string; title: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const seen = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !still.matches)
+        video.play().catch(() => {});
+      else video.pause();
+    });
+    seen.observe(video);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <video
+      ref={ref}
+      src={"/thumbnails/" + slug + ".mp4"}
+      poster={"/thumbnails/" + slug + "-poster.webp"}
+      aria-label={title + " demo"}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+    />
   );
 }

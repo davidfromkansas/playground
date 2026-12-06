@@ -69,6 +69,10 @@ export function discover() {
         hidden: m.hidden === true,
         slug,
         preview: hasImage("light") && hasImage("dark"),
+        // Optional looping demo shown on the gallery card instead of the stills.
+        hero:
+          existsSync("public/thumbnails/" + slug + ".mp4") &&
+          existsSync("public/thumbnails/" + slug + "-poster.webp"),
       };
     });
   const all = [...web, ...discoverIos()];

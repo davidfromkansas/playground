@@ -278,7 +278,8 @@ h1 > span {
   color: var(--muted-foreground);
   border-right: 1px solid var(--border);
 }
-.preview img {
+.preview img,
+.preview video {
   width: 100%;
   height: 100%;
   object-fit: cover;
