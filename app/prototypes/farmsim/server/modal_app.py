@@ -83,3 +83,14 @@ def bench_cpu():
 @app.function(image=image, cpu=4.0, memory=6144, gpu="L4", timeout=900)
 def bench_gpu():
   subprocess.run(["python", "/srv/bench.py", "/srv/out", "20"], check=True)
+
+
+@app.local_entrypoint()
+def bench_gpus(gpus: str = "T4,A10G,L40S"):
+  """Compare GPU types: `modal run app/prototypes/farmsim/server/modal_app.py --gpus T4,A10G,L40S`."""
+  for g in gpus.split(","):
+    print(f"--- {g}", flush=True)
+    try:
+      bench_gpu.with_options(gpu=g).remote()
+    except Exception as e:  # one unavailable GPU type shouldn't stop the rest
+      print(f"{g} failed: {e}", flush=True)
