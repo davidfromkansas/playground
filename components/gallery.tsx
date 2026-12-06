@@ -24,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import Image from "next/image";
+import { HeroVideo } from "@/components/hero-video";
 export function Gallery({ items }: { items: Prototype[] }) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
@@ -152,7 +153,13 @@ function PrototypeCard({ item: p }: { item: Prototype }) {
         href={href}
         aria-label={"Open " + p.title}
       >
-        {p.preview && !failed ? (
+        {p.heroVideo ? (
+          <HeroVideo
+            src={"/thumbnails/" + p.slug + ".mp4"}
+            poster={image("light")}
+            label={p.title + " demo"}
+          />
+        ) : p.preview && !failed ? (
           ["light", "dark"].map((theme) => (
             <Image
               key={theme}

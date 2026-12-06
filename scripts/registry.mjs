@@ -69,6 +69,7 @@ export function discover() {
         hidden: m.hidden === true,
         slug,
         preview: hasImage("light") && hasImage("dark"),
+        heroVideo: existsSync("public/thumbnails/" + slug + ".mp4"),
       };
     });
   const all = [...web, ...discoverIos()];
