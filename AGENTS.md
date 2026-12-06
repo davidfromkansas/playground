@@ -92,7 +92,7 @@ PostHog is set up once in the shared foundation, so every prototype already gets
 
 Use this track when the owner asks for an iOS or iPhone app. Every rule above about naming, Mobbin research, documentation, analytics, privacy and pull requests still applies; this section replaces the web-only rules (Next.js structure, components/ui, Tailwind tokens, thumbnails). iOS builds need a Mac with Xcode. An agent without a Mac can write the code but must say plainly that it could not build, run or screenshot the app.
 
-**One-time Mac setup (owner):** install XcodeGen with `brew install xcodegen`, then copy `ios/Shared/Local.xcconfig.example` to `ios/Shared/Local.xcconfig` and set the Apple team ID. Simulator builds work without it; device, TestFlight and App Store builds need it. Agents that support MCP may also use XcodeBuildMCP (`npx -y xcodebuildmcp@latest mcp`) for builds, simulator control, taps and screenshots. The plain commands below always work.
+**Mac setup (automatic):** run `scripts/ios-setup.sh` at the start of every iOS session. It checks Xcode, installs XcodeGen with Homebrew if it's missing, and finds the owner's Apple team ID from Xcode's signing certificates, saving it once to `~/playground/Local.xcconfig`, which every clone shares. It's safe to rerun. If it exits non-zero, keep going with simulator builds and tell the owner its message in one line; exit code 2 means several teams were found, so ask which to use. Never commit a team ID. Agents that support MCP may also use XcodeBuildMCP (`npx -y xcodebuildmcp@latest mcp`) for builds, simulator control, taps and screenshots. The plain commands below always work.
 
 **Create the app:** run `scripts/new-ios-app.sh <slug> "<Name>"`. It copies `ios/_template/` to `ios/<slug>/`, names the Xcode target in PascalCase, sets the bundle ID `com.davidfromkansas.playground.<slug without dashes>`, and fills in `metadata.json`. Never edit `ios/_template/` for a single app, and never edit another app's folder.
 
@@ -139,7 +139,7 @@ xcodebuild -scheme <Target> -configuration Release -destination "generic/platfor
 xcodebuild -exportArchive -archivePath build/<Target>.xcarchive -exportOptionsPlist ../Shared/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates
 ```
 
-This needs Xcode signed in to the owner's Apple account and the team ID in `Local.xcconfig`. If the upload fails because the app doesn't exist in App Store Connect, ask the owner to create it there once with the same bundle ID, then retry. When the owner shares a public TestFlight link, put it in `metadata.json` as `testflight`.
+This needs Xcode signed in to the owner's Apple account and the team ID saved by `scripts/ios-setup.sh`. If the upload fails because the app doesn't exist in App Store Connect, ask the owner to create it there once with the same bundle ID, then retry. When the owner shares a public TestFlight link, put it in `metadata.json` as `testflight`.
 
 **Metadata:** iOS apps use the same `metadata.json` shape as web prototypes plus `"testflight": ""`. `public` has no effect for iOS apps.
 

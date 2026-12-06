@@ -49,12 +49,7 @@ To update the skill later, run the same command again.
 
 iOS apps need a Mac with Xcode. The rules live in [AGENTS.md](AGENTS.md), which most coding agents read automatically, so this works with Claude Code, Codex, Antigravity, Cursor and others. Agents running in the cloud without a Mac can write iOS code but can't build or test it.
 
-One-time setup:
-
-```bash
-brew install xcodegen
-cp ios/Shared/Local.xcconfig.example ios/Shared/Local.xcconfig   # then add your Apple team ID
-```
+Setup is automatic: at the start of each iOS session the agent runs `scripts/ios-setup.sh`, which installs XcodeGen if needed and finds your Apple team ID from Xcode, saving it once to `~/playground/Local.xcconfig` for every project. All you need is Xcode installed and signed in to your Apple Developer account (Xcode > Settings > Accounts).
 
 Optional: give your agent XcodeBuildMCP so it can drive the simulator directly (build, run, tap, screenshot). For Claude Code:
 

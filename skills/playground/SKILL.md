@@ -40,7 +40,7 @@ mkdir -p ~/playground
 - Read `$DIR/AGENTS.md` in full and follow every rule. It is the source of truth for structure, design, docs, thumbnails, checks and the PR.
 - Build exactly what David described. Make sensible calls on small details and list them at the end instead of asking.
 - Keep the prototype private (`"public": false`) unless David asks to publish it.
-- **iOS track:** follow the "iOS apps" section of AGENTS.md. Create the app with `scripts/new-ios-app.sh <slug> "<Name>"`, run `xcodegen`, and build and run it in the iOS Simulator after each meaningful change. This needs a Mac with Xcode. If you aren't on one, write the code anyway and say plainly that you couldn't build it.
+- **iOS track:** follow the "iOS apps" section of AGENTS.md. First run `scripts/ios-setup.sh`, which installs anything missing and saves David's Apple team ID once; only bother David if it says to. Then create the app with `scripts/new-ios-app.sh <slug> "<Name>"`, run `xcodegen`, and build and run it in the iOS Simulator after each meaningful change. This needs a Mac with Xcode. If you aren't on one, write the code anyway and say plainly that you couldn't build it.
 
 ## 4. Ship it
 
