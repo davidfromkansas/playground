@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 
-/** Muted looping card video. Stays on its poster under reduced motion. */
+/** Muted looping card video with player controls. Starts paused under reduced motion. */
 export function HeroVideo({
   src,
   poster,
@@ -30,6 +30,7 @@ export function HeroVideo({
       src={src}
       poster={poster}
       aria-label={label}
+      controls
       muted
       loop
       playsInline
