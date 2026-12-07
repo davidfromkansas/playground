@@ -15,8 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The farm that is served: robofarmsim at a pinned commit (newest scene work, PR 4).
 ROBOFARM_REPO = "https://github.com/davidfromkansas/robofarmsim"
-ROBOFARM_BRANCH = "claude/seeding-line"
-ROBOFARM_COMMIT = os.environ.get("ROBOFARM_COMMIT", "ce673d7")
+ROBOFARM_BRANCH = "claude/living-farm"
+ROBOFARM_COMMIT = os.environ.get("ROBOFARM_COMMIT", "7a7d944")
 MENAGERIE = "franka_emika_panda franka_fr3_duo universal_robots_ur5e robotiq_2f85 unitree_g1"
 
 SCALEDOWN_S = 300

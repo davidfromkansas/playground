@@ -13,9 +13,9 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 
 import mujoco
 
-# One full seed-to-shelf story plays before the farm resets itself (the seeding line,
-# the nursery hand-off and the Grow hand-off finish at about 367 s of sim time).
-LOOP_S = float(os.environ.get("ROBOFARM_LOOP_S", "380"))
+# The farm is a living farm now: it never resets, batch follows batch and the robot core restocks itself
+# (robofarmsim production.py). Set ROBOFARM_LOOP_S > 0 only to force the old whole-farm reset every N seconds.
+LOOP_S = float(os.environ.get("ROBOFARM_LOOP_S", "0"))
 
 
 # "full" for desktops; "lite" for phones (same bodies, robots and physics, lighter visuals; see lite_farm.py)
@@ -99,9 +99,16 @@ def serve(out, model=None, meta=None):
         if EDITION == "lite":     # phones: no side panes, so keep it on screen at the left
           imgui.SetNextWindowPos((8, 56), imgui.Cond.FirstUseEver)
           imgui.SetNextWindowSize((360, 560), imgui.Cond.FirstUseEver)
+      if title.endswith("###RoboFarmLive") and EDITION == "lite":
+        # phones: the stats panel starts folded at the top left; one tap opens it
+        imgui.SetNextWindowCollapsed(True, imgui.Cond.FirstUseEver)
+        imgui.SetNextWindowPos((8, 96), imgui.Cond.FirstUseEver)
+        imgui.SetNextWindowSize((360, 520), imgui.Cond.FirstUseEver)
       return imgui.Begin(title, *args, **kw)
 
   viewer_plugin.imgui = _FoldControlCenter()
+  if hasattr(viewer_plugin, "farm_hud"):
+    pass  # farm_hud.FarmHud gets imgui passed in from viewer_plugin, so the wrapper above applies to it too
 
   class HostedViewer(viewer_plugin.ViewerPlugin):
     """The Control Center can't be closed for good: with one shared farm it would vanish for every visitor."""
