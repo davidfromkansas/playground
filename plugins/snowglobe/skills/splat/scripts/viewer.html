@@ -15,6 +15,7 @@
   .bottom { bottom: max(12px, env(safe-area-inset-bottom)); justify-content: center; }
   .chip { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   .title b { font-weight: 600; } .title span { color: var(--muted); margin-left: 6px; }
+  body.points #backdrop { opacity: 0; }
   .hint { color: var(--muted); font-size: 13px; text-align: center; }
   button.chip { color: var(--fg); font: inherit; cursor: pointer; min-height: 44px; min-width: 44px; }
   button.chip:hover { border-color: rgba(255,255,255,.3); }
@@ -32,12 +33,13 @@
 <div class="bar top">
   <div class="chip title"><b>Snowglobe</b><span id="name"></span></div>
   <div style="display:flex;gap:8px">
+    <button class="chip" id="points" aria-pressed="false" title="Show the scene as a point cloud (P)">Points</button>
     <button class="chip" id="sway" aria-pressed="true" title="Gentle motion (M)">Sway</button>
     <button class="chip" id="reset" title="Back to the photo view (R)">Reset</button>
   </div>
 </div>
 <div class="bar bottom" id="hints"><div class="chip hint">
-  <span class="desk">Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD / arrows to move · R to reset</span>
+  <span class="desk">Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD / arrows to move · P for points · R to reset</span>
   <span class="touch">Drag to orbit · Two fingers to pan and zoom</span>
 </div></div>
 
@@ -147,7 +149,7 @@ async function gsLoad(b64) {
   for (let i = 0; i < n; i++) { pos[3 * i] = fv[8 * i]; pos[3 * i + 1] = fv[8 * i + 1]; pos[3 * i + 2] = fv[8 * i + 2]; }
   return { count: n, pos, tex };
 }
-if (GS) document.querySelector(".hint .desk").textContent = "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD to fly · Q/E down/up · R to reset";
+if (GS) document.querySelector(".hint .desk").textContent = "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD to fly · Q/E down/up · P for points · R to reset";
 // free orbit / fly: no camera box, full turn around the focus point
 function gsClampCam() {
   cam.pitch = Math.min(1.45, Math.max(-1.45, cam.pitch));
@@ -171,11 +173,16 @@ precision highp float; precision highp int;
 uniform highp usampler2D u_tex;
 uniform vec3 u_cam; uniform vec3 u_r; uniform vec3 u_d; uniform vec3 u_f;
 uniform vec2 u_view; uniform float u_focal; uniform float u_near; uniform float u_covScale; uniform float u_thick;
+uniform float u_points; uniform uint u_stride; // point-cloud mode: dot radius in px (0 = splats), keep 1 in u_stride
 in vec2 a_corner; in uint a_index;
 out vec4 v_color; out vec2 v_pos;
 void main() {
   ivec2 t0 = ivec2((a_index & 1023u) * 2u, a_index >> 10);
   uvec4 A = texelFetch(u_tex, t0, 0), B = texelFetch(u_tex, t0 + ivec2(1, 0), 0);
+  if (u_points > 0.0) { // random subset, so a dense pixel-grid scene still reads as separate points (no moire)
+    uint h = a_index; h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+    if (h % u_stride != 0u) { gl_Position = vec4(0, 0, 2, 1); return; }
+  }
   vec3 p = uintBitsToFloat(A.xyz) - u_cam;
   float facing = 1.0;
   if (B.w != 0u) { // single-photo surfaces are only known from the front: hide them from behind / edge-on
@@ -205,6 +212,7 @@ void main() {
   vec2 v1 = abs(b) > 1e-7 ? normalize(vec2(b, l1 - a)) : (a >= d ? vec2(1, 0) : vec2(0, 1));
   vec2 v2 = vec2(-v1.y, v1.x);
   vec2 r = min(vec2(sqrt(l1), sqrt(l2)), vec2(512.0));
+  if (u_points > 0.0) { v1 = vec2(1, 0); v2 = vec2(0, 1); r = vec2(u_points / 2.8); }
   // fade splats that get very close to the camera or blow up on screen (always artifacts)
   float fade = smoothstep(0.5 * u_near, 1.5 * u_near, c.z) * (1.0 - smoothstep(0.1, 0.25, r.x / min(u_view.x, u_view.y)));
   if (fade < 0.004) { gl_Position = vec4(0, 0, 2, 1); return; }
@@ -214,11 +222,14 @@ void main() {
   v_pos = a_corner;
   v_color = vec4(float(A.w & 255u), float((A.w >> 8) & 255u), float((A.w >> 16) & 255u), float(A.w >> 24)) / 255.0;
   v_color.a *= fade * facing;
+  if (u_points > 0.0) v_color.a = v_color.a > 0.08 ? 1.0 : 0.0; // points are solid: no soft falloff, no blending
 }`;
 const FS = `#version 300 es
 precision highp float;
 in vec4 v_color; in vec2 v_pos; out vec4 o;
+uniform float u_points;
 void main() {
+  if (u_points > 0.0) { if (v_color.a < 0.5 || dot(v_pos, v_pos) > 7.84) discard; o = vec4(v_color.rgb, 1.0); return; }
   float g = exp(-0.5 * dot(v_pos, v_pos)) * v_color.a;
   if (g < 1.0 / 255.0) discard;
   o = vec4(v_color.rgb * g, g);
@@ -308,6 +319,8 @@ function draw() {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
   gl.uniform3fv(U("u_cam"), b.pos); gl.uniform3fv(U("u_r"), b.r); gl.uniform3fv(U("u_d"), b.d); gl.uniform3fv(U("u_f"), b.f);
   gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), (GS ? 0.03 : 0.12) * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE); gl.uniform1f(U("u_thick"), GS ? 0 : 0.45 / meta.f);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  gl.uniform1f(U("u_points"), points ? 1.3 * dpr : 0); gl.uniform1ui(U("u_stride"), Math.max(1, Math.round(count / 300000)));
   if (drawn) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, drawn);
 }
 function requestSort() {
@@ -329,6 +342,12 @@ function changed() { clampCam(); dirty = true; requestSort(); }
 // --- interaction -----------------------------------------------------------------
 let sway = !matchMedia("(prefers-reduced-motion: reduce)").matches, swayT = 0, swayBase = null;
 const swayBtn = document.getElementById("sway");
+const pointsBtn = document.getElementById("points");
+let points = /points/.test(location.hash);
+function setPoints(on) { points = on; pointsBtn.setAttribute("aria-pressed", String(on)); document.body.classList.toggle("points", on); api.points = on; dirty = true; }
+setPoints(points);
+pointsBtn.addEventListener("click", () => setPoints(!points));
+api.setPoints = setPoints;
 function setSway(on) { sway = on; swayBtn.setAttribute("aria-pressed", String(on)); swayBase = null; }
 setSway(sway);
 swayBtn.onclick = () => setSway(!sway);
@@ -362,6 +381,7 @@ const keys = new Set();
 addEventListener("keydown", (e) => {
   if (e.key === "r" || e.key === "R") return resetView();
   if (e.key === "m" || e.key === "M") return setSway(!sway);
+  if (e.key === "p" || e.key === "P") return setPoints(!points);
   keys.add(e.key.toLowerCase()); setSway(false);
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));

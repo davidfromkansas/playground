@@ -22,7 +22,7 @@ Runs locally on the user's own hardware. Apple Silicon (Metal), NVIDIA (CUDA) an
    - `--engine sharp` (single photo only) uses Apple's SHARP for depth. It is an optional install, and its weights are licensed for non-commercial research only, so use it only when the user asks for it. If it is not installed the script prints the install command and uses the default engine.
    - Run `splat.sh --help` for everything else instead of reading the source.
 3. The script prints the path of `index.html` last. Tell the user where it is and open it (`open` on macOS, `xdg-open` on Linux, `start` on Windows). The page is self-contained, so it can be double-clicked, emailed or hosted anywhere. `scene.ply` next to it is a standard 3D Gaussian Splatting file for other tools.
-4. Reply in two or three plain lines: where the viewer is, how long it took, and how to move around (drag to orbit, right-drag or two fingers to pan, scroll or pinch to zoom, WASD to move, R to reset).
+4. Reply in two or three plain lines: where the viewer is, how long it took, and how to move around (drag to orbit, right-drag or two fingers to pan, scroll or pinch to zoom, WASD to move, P to switch to a point-cloud view, R to reset).
 
 ## If something fails
 
