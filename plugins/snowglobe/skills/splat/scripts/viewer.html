@@ -74,7 +74,8 @@ function toHalf(v) {
 const pack2 = (a, b) => (toHalf(a) | (toHalf(b) << 16)) >>> 0;
 
 const ZOOM = 1.1; // frame slightly inside the photo so parallax has room before its border shows
-const COV_SCALE = (SCENE.meta.f / SCENE.meta.zmed) ** 2;
+const GS = SCENE.meta.type === "gs"; // a trained / predicted 3DGS scene (see gsLoad) instead of depth layers
+const COV_SCALE = GS ? SCENE.meta.covScale : (SCENE.meta.f / SCENE.meta.zmed) ** 2;
 // --- build gaussians from depth layers (mirrors gaussians() in splat.py) ------
 function buildLayers(meta, layers) {
   const { w: W, h: H, f, cx, cy, znear, zfar, k } = meta;
@@ -120,6 +121,42 @@ function buildLayers(meta, layers) {
     }
   }
   return { count: n, pos, tex };
+}
+
+// --- 3DGS scenes (any .ply: trained from video, or predicted by SHARP) ----------------
+// The page carries one gzip'd buffer already in the GPU texture layout (see plyscene.py):
+// 8 x uint32 per gaussian = xyz float32 | rgba8 | 6 covariance halves | 0 (no facing cull).
+async function gsLoad(b64) {
+  let buf;
+  try {
+    const res = await fetch("data:application/octet-stream;base64," + b64); // works from file:// too
+    buf = await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  } catch {
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    buf = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  }
+  const n = buf.byteLength / 32, src = new Uint32Array(buf);
+  const tex = new Uint32Array(Math.ceil(n * 2 / 2048) * 2048 * 4); tex.set(src);
+  const fv = new Float32Array(buf), pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[3 * i] = fv[8 * i]; pos[3 * i + 1] = fv[8 * i + 1]; pos[3 * i + 2] = fv[8 * i + 2]; }
+  return { count: n, pos, tex };
+}
+if (GS) document.querySelector(".hint .desk").textContent = "Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD to fly · Q/E down/up · R to reset";
+// free orbit / fly: no camera box, full turn around the focus point
+function gsClampCam() {
+  cam.pitch = Math.min(1.45, Math.max(-1.45, cam.pitch));
+  cam.dist = Math.min(6 * meta.zmed, Math.max(0.02 * meta.zmed, cam.dist));
+}
+// WASD / arrows fly the focus point (and the eye with it); Q/E down/up
+function gsFly(b, v) {
+  const k = (a, c) => (keys.has(a) || keys.has(c) ? 1 : 0);
+  const fw = k("w", "arrowup") - k("s", "arrowdown"), st = k("d", "arrowright") - k("a", "arrowleft"), up = k("e", " ") - k("q", "shift");
+  if (!fw && !st && !up) return false;
+  for (let i = 0; i < 3; i++) {
+    const t = b.f[i] * fw * v + b.r[i] * st * v - b.d[i] * up * v;
+    if (i === 0) cam.tx += t; else if (i === 1) cam.ty += t; else cam.tz += t;
+  }
+  return true;
 }
 
 // --- GL ----------------------------------------------------------------------
@@ -212,6 +249,7 @@ const cam = { yaw: 0, pitch: 0, dist: meta.zmed, tx: 0, ty: 0, tz: meta.zmed };
 const home = { ...cam };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 function clampCam() {
+  if (GS) return gsClampCam();
   cam.yaw = clamp(cam.yaw, -LIM.yaw, LIM.yaw); cam.pitch = clamp(cam.pitch, -LIM.pitch, LIM.pitch);
   cam.dist = clamp(cam.dist, LIM.dmin * meta.zmed, LIM.dmax * meta.zmed);
   const pr = LIM.pan * meta.zmed;
@@ -254,7 +292,7 @@ function draw() {
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
   gl.uniform3fv(U("u_cam"), b.pos); gl.uniform3fv(U("u_r"), b.r); gl.uniform3fv(U("u_d"), b.d); gl.uniform3fv(U("u_f"), b.f);
-  gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), 0.12 * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE);
+  gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), (GS ? 0.03 : 0.12) * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE);
   if (drawn) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, drawn);
 }
 function requestSort() {
@@ -322,9 +360,12 @@ function frame(now) {
     const b = basis(cam), v = meta.zmed * 0.5 * dt;
     const fw = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
     const st = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
-    if (fw) cam.dist -= fw * v; // dolly toward the focus point
-    if (st) { cam.tx += b.r[0] * st * v; cam.tz += b.r[2] * st * v; }
-    if (fw || st) changed();
+    if (GS) { if (gsFly(b, v)) changed(); }
+    else {
+      if (fw) cam.dist -= fw * v; // dolly toward the focus point
+      if (st) { cam.tx += b.r[0] * st * v; cam.tz += b.r[2] * st * v; }
+      if (fw || st) changed();
+    }
   }
   if (anim) {
     anim.t = Math.min(1, anim.t + dt / 0.6); const e = 1 - Math.pow(1 - anim.t, 3);
@@ -351,8 +392,7 @@ api.setView = (v) => new Promise((res) => {
 // --- boot ---------------------------------------------------------------------------
 (async () => {
   try {
-    const layers = await Promise.all(SCENE.layers.map(async (L) => ({ color: await decode(L.color, "image/webp"), geo: await decode(L.geo, "image/png") })));
-    const g = buildLayers(meta, layers);
+    const g = GS ? await gsLoad(SCENE.gs) : buildLayers(meta, await Promise.all(SCENE.layers.map(async (L) => ({ color: await decode(L.color, "image/webp"), geo: await decode(L.geo, "image/png") }))));
     count = g.count;
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);

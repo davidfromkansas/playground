@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".3gp", ".hevc"}
 TIMES = {}
 
@@ -174,7 +175,19 @@ def train_msplat(dataset_dir, out_ply, iters):
         log(f"  step {s.iteration}/{iters}  {s.splat_count:,} gaussians  {s.ms_per_step:.0f} ms/step  ({time.time() - t0:.0f}s)")
     tr.train(cb, callback_every=max(500, iters // 20))
     tr.export_ply(str(out_ply))
+    # msplat recentres/rescales the scene: take the poses in its frame (OpenGL -> OpenCV axes)
+    flip = np.diag([1.0, -1.0, -1.0, 1.0])
+    write_cameras(out_ply.with_name("cameras.json"), dataset_dir,
+                  [(np.asarray(ds.camera_pose(i), np.float64) @ flip).tolist() for i in range(ds.num_train)])
     return tr.splat_count
+
+
+def write_cameras(path, dataset_dir, c2w):
+    import pycolmap
+    rec = pycolmap.Reconstruction(str(dataset_dir / "sparse" / "0"))
+    cam = next(iter(rec.cameras.values()))
+    intr = dict(f=float(cam.params[0]), w=int(cam.width), h=int(cam.height))
+    path.write_text(json.dumps(dict(c2w=c2w, intrinsics=intr)))
 
 
 def train_gsplat(dataset_dir, out_ply, iters):
@@ -234,6 +247,9 @@ def train_gsplat(dataset_dir, out_ply, iters):
         strategy.step_post_backward(params, opts, state, step, info)
         if step % 1000 == 0:
             log(f"  step {step}/{iters}  {len(params['means']):,} gaussians  loss {loss.item():.4f}")
+    write_cameras(out_ply.with_name("cameras.json"), dataset_dir,
+                  [np.linalg.inv(np.vstack([im.cam_from_world().matrix(), [0, 0, 0, 1]])).tolist()
+                   for im in sorted(rec.images.values(), key=lambda i: i.name)])
     p = {k: v.detach().cpu().numpy() for k, v in params.items()}
     n = len(p["means"])
     data = np.concatenate([p["means"], np.zeros_like(p["means"]), p["sh0"].reshape(n, -1),
@@ -291,6 +307,10 @@ def main(argv=None):
         with stage("train"):
             n = (train_msplat if be == "msplat" else train_gsplat)(dataset, ply, iters)
         report["gaussians"] = n or ply_count(ply)
+        with stage("viewer"):
+            import plyscene
+            cj = json.loads((out / "cameras.json").read_text())
+            plyscene.write_viewer(out / "index.html", plyscene.build_scene(ply, cj["c2w"], cj["intrinsics"], src.stem))
     except Exception as e:
         log(f"multi-view reconstruction failed: {e}")
         log(f"falling back to the single-photo pipeline on the sharpest frame ({best.name})")
@@ -308,7 +328,7 @@ def main(argv=None):
         shutil.rmtree(work, ignore_errors=True)
     log("stage times: " + ", ".join(f"{k} {v:.0f}s" for k, v in TIMES.items()))
     log(f"{report.get('gaussians', 0):,} gaussians -> {ply}  (done in {time.time() - t0:.0f}s)")
-    print(ply)
+    print(out / "index.html")
 
 
 if __name__ == "__main__":
