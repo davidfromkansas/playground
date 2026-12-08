@@ -289,15 +289,24 @@ def roll(a, dy, dx, fill):
     return out
 
 
+def far_side_of_edges(D):
+    """True where a 4-neighbour is clearly nearer across a real depth step.  A plane seen at a
+    grazing angle also has big per-pixel steps, but they continue at the same rate on the other
+    side of the pixel; a real edge does not."""
+    out = np.zeros(D.shape, bool)
+    for dy, dx in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
+        d1 = roll(D, dy, dx, 0.0) - D          # > 0: that neighbour is nearer
+        d2 = D - roll(D, -dy, -dx, np.inf)     # step on my other side, same direction
+        out |= (d1 > 0.06 * D) & ~(np.abs(d1 - d2) < 0.5 * np.abs(d1))
+    return out
+
+
 def background_candidates(D, reach):
     """For every pixel in front of a depth edge: disparity of the hidden surface behind it,
     extrapolated linearly (planes are linear in disparity) from the far side of the edge."""
     from scipy.ndimage import distance_transform_edt
     H, W = D.shape
-    lz = -np.log(D)
-    far_edge = np.zeros(D.shape, bool)
-    for dy, dx in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
-        far_edge |= (lz - roll(lz, dy, dx, np.inf)) > 0.06  # a neighbour is clearly nearer than me
+    far_edge = far_side_of_edges(D)
     if not far_edge.any():
         return np.zeros(D.shape, bool), D
     dist, (iy, ix) = distance_transform_edt(~far_edge, return_indices=True)
@@ -332,9 +341,7 @@ def background_layer(rgb, z, reach, inpaint=None, drop=None):
     Db = np.minimum(Db, D * 0.97)
     bz = np.where(mask, 1.0 / Db, z)
     # colour fringe on the far side of every edge is contaminated by the object in front
-    lz = np.log(z); far_edge = np.zeros(z.shape, bool)
-    for dy, dx in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
-        far_edge |= (lz - roll(lz, dy, dx, np.inf)) > 0.06
+    far_edge = far_side_of_edges(D)
     fringe = binary_dilation(far_edge, iterations=2) & ~mask
     extra = fringe if drop is None else (fringe | (drop & ~mask))
     if inpaint is not None:
@@ -369,7 +376,13 @@ def guided_depth(d, rgb, r, eps=2e-4):
     cov = uniform_filter(g * d, k) - mg * md
     var = uniform_filter(g * g, k) - mg * mg
     a = cov / (var + eps); b = md - a * mg
-    return uniform_filter(a, k) * g + uniform_filter(b, k)
+    out = uniform_filter(a, k) * g + uniform_filter(b, k)
+    # only near real depth edges: elsewhere colour texture (reflections on glossy counters,
+    # wood grain) must not be stamped into the geometry
+    from scipy.ndimage import maximum_filter, minimum_filter, gaussian_filter
+    mx, mn = maximum_filter(d, 4 * r + 1), minimum_filter(d, 4 * r + 1)
+    w = gaussian_filter(((mx - mn) > 0.08 * np.maximum(mx, 1e-6)).astype(np.float32), r)
+    return d + (out - d) * np.clip(w * 2, 0, 1)
 
 
 def pad_scene(rgb, d, pad, inpaint=None):
@@ -427,7 +440,8 @@ def pad_scene(rgb, d, pad, inpaint=None):
     dist = np.maximum(np.maximum(pad - yy, yy - (H + pad - 1)), np.maximum(pad - xx, xx - (W + pad - 1))).clip(0)
     if inpaint is not None:
         c2 = inpaint(c2, dist > 0)
-        alpha = np.clip((1 - dist / pad) / 0.35, 0, 1)  # opaque, soft only at the outer rim
+        t = np.clip((1 - dist / pad) / 0.75, 0, 1)
+        alpha = t * t * (3 - 2 * t)  # melts into the blurred backdrop
         return c2, d2, alpha.astype(np.float32)
     # blur the replicated colour more the farther it is from the photo
     for s in (2, 5, 10):
@@ -457,11 +471,137 @@ def flatten_openings(d):
     med = nd_median(d, labels=np.where(ring, lab, 0), index=np.arange(n + 1))  # typical wall depth per opening
     ring &= d > 0.6 * med[lab]
     region |= binary_dilation(region, iterations=g) & (d <= 0.6 * med[lab])
-    _, (iy, ix) = distance_transform_edt(~ring, return_indices=True)
-    fill = d[iy, ix]
-    num = gaussian_filter(np.where(region, fill, 0.0), g * 2.0); den = gaussian_filter(region.astype(np.float64), g * 2.0)
-    fill = num / np.maximum(den, 1e-6)
-    return np.where(region, np.maximum(0.985 * fill, d * 0), d)
+    # a wall is a plane, and planes are linear in disparity: fit one per opening from its ring
+    out = d.copy()
+    yy, xx = np.mgrid[0:H, 0:W]
+    for i in range(1, n + 1):
+        r = ring & (lab == i); m = region & (lab == i)
+        if r.sum() < 50 or not m.any():
+            continue
+        A = np.stack([xx[r], yy[r], np.ones(r.sum())], 1).astype(np.float64)
+        coef = np.linalg.lstsq(A, d[r].astype(np.float64), rcond=None)[0]
+        res = np.abs(A @ coef - d[r])
+        keep = res <= np.percentile(res, 80)  # one robust refit
+        coef = np.linalg.lstsq(A[keep], d[r][keep].astype(np.float64), rcond=None)[0]
+        plane = coef[0] * xx[m] + coef[1] * yy[m] + coef[2]
+        out[m] = np.clip(0.985 * plane, 0.5 * med[i], 1.5 * med[i])
+    return out
+
+
+def planarize(D, f, rng=None):
+    """Rooms are mostly planes, and a plane is linear in disparity over the image.  Find large
+    planar patches (RANSAC on disparity) and snap them flat: walls, floors, table and counter tops
+    stop bowing and wobbling when the camera moves.  D is disparity on the splat grid; f its focal."""
+    from scipy.ndimage import zoom, label, binary_erosion, gaussian_filter, binary_closing, binary_fill_holes, binary_opening, binary_dilation
+    rng = rng or np.random.default_rng(0)
+    H, W = D.shape
+    s = 320 / W
+    d = zoom(D, s, order=1).astype(np.float64)
+    h, w = d.shape
+    fs = f * s
+    u, v = np.meshgrid(np.arange(w) - w / 2 + 0.5, np.arange(h) - h / 2 + 0.5)
+    z = 1 / np.maximum(d, 1e-6)
+    P = np.stack([u * z / fs, v * z / fs, z], -1)
+    n = _normals(P)
+    zs = 1 / np.maximum(gaussian_filter(d, 2.5), 1e-6)  # normals at a coarser scale: robust to pixel noise
+    ns = _normals(np.stack([u * zs / fs, v * zs / fs, zs], -1))
+    lz = np.log(z)
+    gy, gx = np.gradient(lz)
+    smooth = np.hypot(gx, gy) < 0.05  # not a depth edge
+    # orientation classes: greedy dominant directions, as in calibration
+    flat = n.reshape(-1, 3); wgt = smooth.reshape(-1).astype(np.float64)
+    ratio = np.ones((h, w)); done = np.zeros((h, w), bool); plane = np.zeros((h, w))
+    yy, xx = np.mgrid[0:h, 0:w]
+    for _ in range(4):
+        if wgt.sum() < 0.02 * h * w:
+            break
+        M = (flat * wgt[:, None]).T @ flat
+        c = np.linalg.eigh(M)[1][:, -1]
+        cls = (np.abs(n @ c) > np.cos(np.radians(20))) & smooth & ~done
+        wgt = wgt * (np.abs(flat @ c) < np.cos(np.radians(30)))
+        lab, k = label(binary_erosion(cls))
+        sizes = np.bincount(lab.ravel())
+        for i in np.argsort(-sizes[1:])[:12] + 1:
+            comp = (lab == i)
+            for _plane in range(3):  # a component can hold a few parallel planes (floor + table top)
+                idx = np.flatnonzero(comp)
+                if idx.size < 0.006 * h * w:
+                    break
+                A = np.stack([xx.ravel()[idx], yy.ravel()[idx], np.ones(idx.size)], 1).astype(np.float64)
+                y = d.ravel()[idx]
+                best, bi = None, 0
+                for _t in range(120):
+                    p = rng.choice(idx.size, 3, replace=False)
+                    try:
+                        co = np.linalg.solve(A[p], y[p])
+                    except np.linalg.LinAlgError:
+                        continue
+                    cnt = int((np.abs(A @ co - y) < 0.02 * y).sum())
+                    if cnt > bi:
+                        bi, best = cnt, co
+                if best is None or bi < 0.5 * 0.006 * h * w:
+                    break
+                inl = np.abs(A @ best - y) < 0.025 * y
+                co = np.linalg.lstsq(A[inl], y[inl], rcond=None)[0]
+                inl = np.abs(A @ co - y) < 0.03 * y
+                if inl.sum() < 0.004 * h * w:
+                    break
+                sel = idx[inl]
+                ratio.ravel()[sel] = (A[inl] @ co) / y[inl]
+                plane.ravel()[sel] = A[inl] @ co
+                done.ravel()[sel] = True
+                comp.ravel()[sel] = False
+                # dents: patches inside the plane that read as farther (mirror-like reflections
+                # on glossy counters and floors fool the depth model).  Things standing on the
+                # plane are nearer and are left alone.
+                M = np.zeros((h, w), bool); M.ravel()[sel] = True
+                pred = co[0] * xx + co[1] * yy + co[2]
+                # grow: everything else lying on this same plane.  The far end of a counter top is
+                # seen at such a grazing angle that its normals are noise and it was never
+                # classified; other counters at the same height share the plane too.
+                pn = np.array([co[0] * fs, co[1] * fs, co[0] * (w / 2 - 0.5) + co[1] * (h / 2 - 0.5) + co[2]])
+                pn /= np.linalg.norm(pn) + 1e-12
+                cand = ~done & (pred > 0) & (np.abs(d - pred) < 0.04 * pred) & (np.abs(ns @ pn) > np.cos(np.radians(30)))
+                cl, ck = label(binary_opening(cand, iterations=2))
+                if ck:
+                    touch = np.unique(cl[binary_dilation(M, iterations=3)])
+                    cs = np.bincount(cl.ravel())
+                    keep = np.zeros(ck + 1, bool); keep[touch] = True; keep |= cs > 0.003 * h * w; keep[0] = False
+                    G = binary_dilation(keep[cl], iterations=2) & cand
+                    ratio[G] = pred[G] / d[G]; plane[G] = pred[G]; done |= G; comp &= ~G; M |= G
+                R = binary_fill_holes(binary_closing(M, iterations=4)) & ~M & ~done
+                dent = R & (d < pred) & (d > 0.5 * pred)
+                ratio[dent] = pred[dent] / d[dent]
+                plane[dent] = pred[dent]
+                done |= dent
+    # spread each plane's correction a little into its unclassified rim, then upsample
+    num = gaussian_filter(np.where(done, ratio, 0.0), 1.5); den = gaussian_filter(done.astype(np.float64), 1.5)
+    ratio = np.where(done, ratio, np.where(den > 0.3, num / np.maximum(den, 1e-6), 1.0))
+    ratio = gaussian_filter(ratio, 1.2)  # blend the seams between neighbouring planes
+    r = np.asarray(Image.fromarray(ratio.astype(np.float32)).resize((W, H), Image.BICUBIC))
+    out = D * np.clip(r, 0.9, 2.0)
+    # well inside a plane, use the plane itself: the leftover pixel-level depth noise folds a
+    # surface seen at a grazing angle (far end of a counter top) and tears holes in it
+    core = binary_erosion(done, iterations=2)
+    pn = gaussian_filter(np.where(core, plane, 0.0), 1.0); pd = gaussian_filter(core.astype(np.float64), 1.0)
+    exact = np.where(pd > 1e-3, pn / np.maximum(pd, 1e-6), 0.0)
+    up = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((W, H), Image.BILINEAR))
+    wgt = np.clip((up(pd) - 0.5) * 4, 0, 1) * (up((pd > 1e-3).astype(np.float64)) > 0.999)
+    out = out * (1 - wgt) + up(exact) * wgt
+    return out, float(done.mean())
+
+
+def calm_surfaces(D):
+    """Remove pixel-level depth ripple (a few percent, in stripes a few rows tall) that the depth
+    model leaves on glossy surfaces.  Seen at a grazing angle the ripple folds the surface over
+    itself and tears holes in it.  Only changes of noise size are applied, so real steps stay."""
+    from scipy.ndimage import median_filter, gaussian_filter
+    out = D
+    for size in ((11, 5), (5, 11)):
+        m = median_filter(out, size=size)
+        out = np.where(np.abs(m - out) < 0.06 * out, m, out)
+    g = gaussian_filter(out, 1.5)
+    return np.where(np.abs(g - out) < 0.02 * out, g, out)
 
 
 def compress_far(z):
@@ -486,16 +626,23 @@ def gaussians(rgb, z, mask, f, cx, cy, k, alpha=None):
     u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
     P = np.stack([(u - cx) * z / f, (v - cy) * z / f, z], -1)
 
+    D = 1.0 / z
+
     def tangent(axis):
+        # follow the surface toward whichever neighbour is the smaller depth step: at an object's
+        # edge that is the neighbour on the object; on a slanted surface either will do
         fwd = np.roll(P, -1, axis) - P; bwd = P - np.roll(P, 1, axis)
-        zf = np.roll(z, -1, axis); zb = np.roll(z, 1, axis)
-        okf = np.abs(zf - z) < 0.03 * z; okb = np.abs(zb - z) < 0.03 * z
+        df = np.abs(np.roll(D, -1, axis) - D); db = np.abs(D - np.roll(D, 1, axis))
+        idx = np.arange(D.shape[axis]); shp = (1, -1) if axis == 1 else (-1, 1)
+        df = np.where((idx == D.shape[axis] - 1).reshape(shp), np.inf, df)
+        db = np.where((idx == 0).reshape(shp), np.inf, db)
+        use_f = (df <= db) & (df < 0.15 * D); use_b = ~use_f & (db < 0.15 * D)
         fall = np.zeros_like(P); fall[..., 1 - axis] = z / f  # fronto-parallel pixel footprint
-        return np.where(okf[..., None], fwd, np.where(okb[..., None], bwd, fall))
+        return np.where(use_f[..., None], fwd, np.where(use_b[..., None], bwd, fall))
 
     tu = tangent(1); tv = tangent(0)
     n = np.cross(tu, tv); n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-12
-    eps = (0.15 * z / f)[..., None, None]
+    eps = (0.45 * z / f)[..., None, None]
     S = k * k * (tu[..., :, None] * tu[..., None, :] + tv[..., :, None] * tv[..., None, :]) + eps ** 2 * n[..., :, None] * n[..., None, :]
     sel = mask.reshape(-1)
     al = np.ones(z.shape, np.float32) if alpha is None else alpha
@@ -586,10 +733,14 @@ def main(argv=None):
     with stage("inpaint"):
         inpaint = Inpainter(device, cfg["ai_res"]) if device else None
     log("filling hidden surfaces ...")
+    f = (W / 2) / np.tan(np.radians(fov) / 2)
+    Dp, frac = planarize(d + b, f)
+    Dp = calm_surfaces(Dp)
+    d = np.maximum(Dp - b, 0)
+    log(f"snapped {frac:.0%} of the scene onto planes")
     with stage("border"):
         rgb, d, alpha = pad_scene(rgb, d, pad, inpaint)
     z = compress_far(1 / (d + b))
-    f = (W / 2) / np.tan(np.radians(fov) / 2)
     cx, cy = W / 2 + pad, H / 2 + pad
     iw, ih = W, H
     H, W = z.shape
@@ -618,7 +769,7 @@ def main(argv=None):
     def room(sel, default):  # distance from the photo's eye to the nearest geometry on that side
         r = R[sel & solid]
         return float(min(default, 0.55 * np.percentile(r, 1))) if r.size > 500 else default
-    box = dict(xl=room(X < 0, 0.34 * zm), xr=room(X > 0, 0.34 * zm), yu=room(Y < 0, 0.22 * zm), yd=room(Y > 0, 0.16 * zm))
+    box = dict(xl=room(X < 0, 0.22 * zm), xr=room(X > 0, 0.22 * zm), yu=room(Y < 0, 0.16 * zm), yd=room(Y > 0, 0.12 * zm))
     thumb = Image.fromarray((rgb * 255).astype(np.uint8)).resize((48, max(1, round(48 * H / W))), Image.BILINEAR)
     tb = io.BytesIO(); thumb.save(tb, "JPEG", quality=70)
     log(f"grid {W}x{H}, {bmask.sum()} hidden-surface pixels")
