@@ -2,6 +2,7 @@
 """Snowglobe: turn one photo into a navigable 3D Gaussian splat.
 
 usage: splat.py IMAGE [-o OUT_DIR] [--model vitl|vitb|vits] [--res 1400]
+       splat.py VIDEO [-o OUT_DIR] [--frames 200] [--iters N]   (handed to video.py)
 
 Writes OUT_DIR/index.html (self-contained viewer) and OUT_DIR/scene.ply
 (standard 3D Gaussian Splatting PLY).
@@ -20,11 +21,28 @@ MODEL_URLS = {
     "lama": "https://github.com/Sanster/models/releases/download/add_big_lama/big-lama.pt",
     "esrgan": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
 }
+VIDEO_EXTS = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".3gp", ".hevc"}
 CACHE = Path(os.environ.get("SNOWGLOBE_CACHE", Path.home() / ".cache" / "snowglobe"))
 
 
 def log(*a):
     print("[splat]", *a, file=sys.stderr, flush=True)
+
+
+TIMES = {}
+
+
+class stage:
+    """with stage("depth"): ...  -- accumulates wall time per pipeline stage."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        self.t = time.time()
+
+    def __exit__(self, *exc):
+        TIMES[self.name] = TIMES.get(self.name, 0.0) + time.time() - self.t
 
 
 # ---------------------------------------------------------------- depth
@@ -90,23 +108,60 @@ def run_depth(sess, im, width):
     return (d + d2) / 2
 
 
-def estimate_disparity(im, model, width):
+HF_DEPTH = {"vits": "depth-anything/Depth-Anything-V2-Small-hf",
+            "vitb": "depth-anything/Depth-Anything-V2-Base-hf",
+            "vitl": "depth-anything/Depth-Anything-V2-Large-hf"}
+
+
+def depth_torch(im, model, width, device):
+    """Depth Anything V2 in PyTorch on the GPU (Apple MPS / CUDA). Same weights as the ONNX
+    export; on Apple Silicon this is ~18x faster than onnxruntime-CPU and uses ~1 GB instead of
+    ~11 GB. (onnxruntime's CoreML provider gets the process killed for out-of-memory on vitl.)"""
+    import torch
+    from transformers import AutoModelForDepthEstimation
+    from transformers.utils import logging as hf_logging
+    hf_logging.set_verbosity_error()
+    dtype = torch.float16  # fp16 vs fp32: 0.02% mean disparity difference, 4x faster on MPS
+    net = AutoModelForDepthEstimation.from_pretrained(HF_DEPTH[model]).eval().to(device, dtype)
+    w = int(round(width / 14)) * 14
+    h = int(round(w * im.height / im.width / 14)) * 14
+    x = np.asarray(im.resize((w, h), Image.BICUBIC), np.float32) / 255
+    x = (x - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]
+    x = torch.from_numpy(x.transpose(2, 0, 1)[None].astype(np.float32))
+    with torch.no_grad():
+        d = net(pixel_values=torch.cat([x, x.flip(-1)]).to(device, dtype)).predicted_depth.float()  # flip TTA
+    return ((d[0] + d[1].flip(-1)) / 2).cpu().numpy()
+
+
+def depth_onnx(im, model, width):
     import onnxruntime as ort
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     path = str(fetch("depth_" + model))
     avail = ort.get_available_providers()
-    accel = [p for p in ("CUDAExecutionProvider", "CoreMLExecutionProvider", "DmlExecutionProvider") if p in avail]
-    d = None
+    # CoreML is left out on purpose: on the vitl graph it runs the machine out of memory and the
+    # process is SIGKILLed (no exception to fall back from). Apple Silicon uses depth_torch instead.
+    accel = [p for p in ("CUDAExecutionProvider", "DmlExecutionProvider") if p in avail]
     for providers in ([accel[0], "CPUExecutionProvider"], ["CPUExecutionProvider"]) if accel else (["CPUExecutionProvider"],):
         try:
             sess = ort.InferenceSession(path, opts, providers=providers)
-            d = run_depth(sess, im, width)
-            break
+            return run_depth(sess, im, width)
         except Exception as e:  # accelerator can't run this graph -> CPU
             log(f"{providers[0]} failed ({type(e).__name__}), falling back to CPU")
+    raise RuntimeError("depth estimation failed")
+
+
+def estimate_disparity(im, model, width, device=None):
+    d = None
+    if device in ("mps", "cuda"):
+        try:
+            d = depth_torch(im, model, width, device)
+        except ImportError:
+            log("transformers not installed: depth on onnxruntime instead")
+        except Exception as e:
+            log(f"depth on {device} failed ({type(e).__name__}: {e}); using onnxruntime")
     if d is None:
-        raise RuntimeError("depth estimation failed")
+        d = depth_onnx(im, model, width)
     d = np.maximum(d, 0)
     return d / max(d.max(), 1e-6)
 
@@ -139,6 +194,7 @@ class Inpainter:
         x = torch.from_numpy(small).permute(2, 0, 1)[None]
         mm = torch.from_numpy(m.astype(np.float32))[None, None]
         out = None
+        t = time.time()
         for dev in ([self.device, "cpu"] if self.device != "cpu" else ["cpu"]):
             try:
                 with torch.no_grad():
@@ -146,6 +202,7 @@ class Inpainter:
                 break
             except Exception as e:
                 log(f"inpaint on {dev} failed ({type(e).__name__}), retrying on CPU")
+        TIMES["inpaint"] = TIMES.get("inpaint", 0.0) + time.time() - t
         big = np.asarray(Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), np.float32) / 255
         return np.where(mask[..., None], big, rgb)
 
@@ -158,7 +215,8 @@ def ai_upscale(im, device, target):
     import esrgan
     try:
         net = esrgan.load(fetch("esrgan"), device)
-        out = esrgan.upscale(net, np.asarray(im, np.float32) / 255, device)
+        half = device in ("mps", "cuda")  # fp16 on GPU: same PSNR vs the CPU result, ~2x faster
+        out = esrgan.upscale(net, np.asarray(im, np.float32) / 255, device, tile=512 if half else 256, half=half)
     except Exception as e:
         log(f"upscale on {device} failed ({type(e).__name__}); using CPU")
         net = esrgan.load(fetch("esrgan"), "cpu")
@@ -340,7 +398,7 @@ def encode_layer(rgb, z, mask, znear, zfar):
     q = np.clip(np.round(q * 65535), 0, 65535).astype(np.uint16)
     geo = np.stack([(q >> 8).astype(np.uint8), (q & 255).astype(np.uint8), (np.clip(mask, 0, 1) * 255).astype(np.uint8) if mask.dtype != bool else mask.astype(np.uint8) * 255], -1)
     cbuf = io.BytesIO(); Image.fromarray(np.clip(rgb * 255, 0, 255).astype(np.uint8)).save(cbuf, "WEBP", quality=94, method=6)
-    gbuf = io.BytesIO(); Image.fromarray(geo).save(gbuf, "PNG", optimize=True)
+    gbuf = io.BytesIO(); Image.fromarray(geo).save(gbuf, "PNG", compress_level=6)  # lossless either way; optimize=True cost ~3s
     return base64.b64encode(cbuf.getvalue()).decode(), base64.b64encode(gbuf.getvalue()).decode()
 
 
@@ -403,6 +461,11 @@ def main(argv=None):
     ap.add_argument("--pad", type=float, default=0.22, help="extrapolated border, fraction of the short side")
     ap.add_argument("--reach", type=float, default=0.08, help="how far hidden surfaces are synthesized, fraction of width")
     ap.add_argument("--no-ply", action="store_true")
+    args = sys.argv[1:] if argv is None else argv
+    if any(not x.startswith("-") and Path(x).suffix.lower() in VIDEO_EXTS for x in args):
+        sys.path.insert(0, str(HERE))
+        import video  # a video gets real multi-view training instead of the single-photo trick
+        return video.main(args)
     a = ap.parse_args(argv)
 
     t0 = time.time()
@@ -420,10 +483,13 @@ def main(argv=None):
 
     if device and cfg["esrgan"]:
         log("upscaling ...")
-        im = ai_upscale(im, device, cfg["res"])
+        with stage("upscale"):
+            im = ai_upscale(im, device, cfg["res"])
     log("estimating depth ...")
-    disp = estimate_disparity(im, cfg["model"], cfg["depth_res"])
-    fov, b = calibrate(disp, a.fov, a.shift)
+    with stage("depth"):
+        disp = estimate_disparity(im, cfg["model"], cfg["depth_res"], device)
+    with stage("calibrate"):
+        fov, b = calibrate(disp, a.fov, a.shift)
     log(f"fov {fov:.0f} deg, shift {b:.3f}")
 
     # splat grid
@@ -436,9 +502,11 @@ def main(argv=None):
     d = np.asarray(Image.fromarray(disp.astype(np.float32)).resize((W, H), Image.BICUBIC))
     d = sharpen_depth_edges(np.clip(d, 0, 1))
     pad = int(round(a.pad * min(W, H)))
-    inpaint = Inpainter(device, cfg["ai_res"]) if device else None
+    with stage("inpaint"):
+        inpaint = Inpainter(device, cfg["ai_res"]) if device else None
     log("filling hidden surfaces ...")
-    rgb, d, alpha = pad_scene(rgb, d, pad, inpaint)
+    with stage("border"):
+        rgb, d, alpha = pad_scene(rgb, d, pad, inpaint)
     z = compress_far(1 / (d + b))
     f = (W / 2) / np.tan(np.radians(fov) / 2)
     cx, cy = W / 2 + pad, H / 2 + pad
@@ -447,12 +515,14 @@ def main(argv=None):
     zfar = float(z.max()); znear = float(z.min())
 
     reach = int(a.reach * iw)
-    bmask, bcol, bz = background_layer(rgb, z, reach, inpaint)
+    with stage("hidden"):
+        bmask, bcol, bz = background_layer(rgb, z, reach, inpaint)
     log(f"grid {W}x{H}, {bmask.sum()} hidden-surface pixels")
 
     k = 0.6
-    fg = encode_layer(rgb, z, alpha, znear, zfar)
-    bg = encode_layer(bcol, bz, bmask, znear, zfar)
+    with stage("encode"):
+        fg = encode_layer(rgb, z, alpha, znear, zfar)
+        bg = encode_layer(bcol, bz, bmask, znear, zfar)
     meta = dict(w=W, h=H, iw=iw, ih=ih, pad=pad, f=f, cx=cx, cy=cy, znear=znear, zfar=zfar, k=k, fov=fov,
                 zmed=float(np.median(z)), name=src.stem,
                 bg=[int(v) for v in (np.median(rgb.reshape(-1, 3), 0) * 255)])
@@ -462,9 +532,11 @@ def main(argv=None):
     (out / "index.html").write_text(html)
 
     if not a.no_ply:
-        L = [gaussians(rgb, z, alpha > 0, f, cx, cy, k, alpha), gaussians(bcol, bz, bmask, f, cx, cy, k)]
-        n = write_ply(out / "scene.ply", L)
+        with stage("ply"):
+            L = [gaussians(rgb, z, alpha > 0, f, cx, cy, k, alpha), gaussians(bcol, bz, bmask, f, cx, cy, k)]
+            n = write_ply(out / "scene.ply", L)
         log(f"wrote {n} gaussians to scene.ply")
+    log("stage times: " + ", ".join(f"{k} {v:.1f}s" for k, v in TIMES.items()))
     log(f"done in {time.time() - t0:.0f}s -> {out / 'index.html'}")
     print(out / "index.html")
 
