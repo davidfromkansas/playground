@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Snowglobe splat</title>
+<style>
+  :root { color-scheme: dark; --fg: #f2f2f2; --muted: #a3a3a3; --panel: rgba(20,20,22,.72); --line: rgba(255,255,255,.12); }
+  html, body { margin: 0; height: 100%; background: radial-gradient(ellipse at 50% 40%, #26262b 0%, #0d0d10 75%); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+  canvas:active { cursor: grabbing; }
+  .bar { position: fixed; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+  .top { top: max(12px, env(safe-area-inset-top)); justify-content: space-between; }
+  .bottom { bottom: max(12px, env(safe-area-inset-bottom)); justify-content: center; }
+  .chip { pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .title b { font-weight: 600; } .title span { color: var(--muted); margin-left: 6px; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; }
+  button.chip { color: var(--fg); font: inherit; cursor: pointer; min-height: 44px; min-width: 44px; }
+  button.chip:hover { border-color: rgba(255,255,255,.3); }
+  button.chip[aria-pressed="true"] { background: rgba(255,255,255,.16); }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+  .hide { display: none !important; }
+  @media (max-width: 560px) { .hint .desk { display: none; } }
+  @media (min-width: 561px) { .hint .touch { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D scene. Drag to look around."></canvas>
+<div id="status">Building splat…</div>
+<div class="bar top">
+  <div class="chip title"><b>Snowglobe</b><span id="name"></span></div>
+  <div style="display:flex;gap:8px">
+    <button class="chip" id="sway" aria-pressed="true" title="Gentle motion (M)">Sway</button>
+    <button class="chip" id="reset" title="Back to the photo view (R)">Reset</button>
+  </div>
+</div>
+<div class="bar bottom" id="hints"><div class="chip hint">
+  <span class="desk">Drag to orbit · Right-drag or Shift-drag to pan · Scroll to zoom · WASD / arrows to move · R to reset</span>
+  <span class="touch">Drag to orbit · Two fingers to pan and zoom</span>
+</div></div>
+
+<script id="scene" type="application/json">/*__SCENE__*/null</script>
+<script>
+"use strict";
+const SCENE = (() => { try { return JSON.parse(document.getElementById("scene").textContent); } catch { return null; } })();
+const statusEl = document.getElementById("status");
+const canvas = document.getElementById("c");
+const gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: true, alpha: true, preserveDrawingBuffer: true });
+const api = (window.snowglobe = { ready: false });
+
+function fail(msg) { statusEl.textContent = msg; statusEl.classList.remove("hide"); throw new Error(msg); }
+if (!SCENE) fail("No scene data in this page.");
+if (!gl) fail("This browser does not support WebGL2.");
+
+async function decode(b64, mime) {
+  const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: mime }), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+  const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bmp, 0, 0);
+  return cx.getImageData(0, 0, bmp.width, bmp.height).data;
+}
+
+// --- half floats -------------------------------------------------------------
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+function toHalf(v) {
+  f32[0] = v; const x = u32[0];
+  const sign = (x >> 16) & 0x8000; let e = ((x >> 23) & 0xff) - 112; let m = x & 0x7fffff;
+  if (e <= 0) { if (e < -10) return sign; m = (m | 0x800000) >> (1 - e); return sign | ((m + 0x1000) >> 13); }
+  if (e >= 31) return sign | 0x7c00;
+  return sign | (e << 10) | ((m + 0x1000) >> 13);
+}
+const pack2 = (a, b) => (toHalf(a) | (toHalf(b) << 16)) >>> 0;
+
+const COV_SCALE = (SCENE.meta.f / SCENE.meta.zmed) ** 2;
+// --- build gaussians from depth layers (mirrors gaussians() in splat.py) ------
+function buildLayers(meta, layers) {
+  const { w: W, h: H, f, cx, cy, znear, zfar, k } = meta;
+  const invN = 1 / znear, invF = 1 / zfar;
+  let total = 0;
+  for (const L of layers) for (let i = 0; i < W * H; i++) if (L.geo[i * 4 + 2] > 3) total++;
+  const pos = new Float32Array(total * 3);
+  const tex = new Uint32Array(Math.ceil(total * 2 / 2048) * 2048 * 4);
+  const tf = new Float32Array(tex.buffer);
+  let n = 0;
+  for (const L of layers) {
+    const z = new Float32Array(W * H), m = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const q = (L.geo[i * 4] * 256 + L.geo[i * 4 + 1]) / 65535;
+      z[i] = 1 / (invF + q * (invN - invF)); m[i] = L.geo[i * 4 + 2] > 3;
+    }
+    const P = (x, y, i) => [((x + 0.5) - cx) * z[i] / f, ((y + 0.5) - cy) * z[i] / f, z[i]];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; if (!m[i]) continue;
+      const zi = z[i], p = P(x, y, i);
+      const tan = (dx, dy) => {
+        const xf = x + dx, yf = y + dy, xb = x - dx, yb = y - dy;
+        if (xf < W && yf < H) { const j = yf * W + xf; if (Math.abs(z[j] - zi) < 0.03 * zi) { const q = P(xf, yf, j); return [q[0] - p[0], q[1] - p[1], q[2] - p[2]]; } }
+        if (xb >= 0 && yb >= 0) { const j = yb * W + xb; if (Math.abs(z[j] - zi) < 0.03 * zi) { const q = P(xb, yb, j); return [p[0] - q[0], p[1] - q[1], p[2] - q[2]]; } }
+        return dx ? [zi / f, 0, 0] : [0, zi / f, 0];
+      };
+      const a = tan(1, 0), b = tan(0, 1);
+      let nx = a[1] * b[2] - a[2] * b[1], ny = a[2] * b[0] - a[0] * b[2], nz = a[0] * b[1] - a[1] * b[0];
+      const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      const e2 = (0.15 * zi / f) ** 2, k2 = k * k;
+      // covariance is stored as half floats: scale into a well-conditioned range first
+      const s = (u, v) => COV_SCALE * (k2 * (a[u] * a[v] + b[u] * b[v]) + e2 * [nx, ny, nz][u] * [nx, ny, nz][v]);
+      pos.set(p, n * 3);
+      const o = n * 8;
+      tf[o] = p[0]; tf[o + 1] = p[1]; tf[o + 2] = p[2];
+      const c = i * 4; tex[o + 3] = (L.color[c] | (L.color[c + 1] << 8) | (L.color[c + 2] << 16) | (L.geo[c + 2] << 24)) >>> 0;
+      tex[o + 4] = pack2(s(0, 0), s(0, 1)); tex[o + 5] = pack2(s(0, 2), s(1, 1)); tex[o + 6] = pack2(s(1, 2), s(2, 2));
+      n++;
+    }
+  }
+  return { count: n, pos, tex };
+}
+
+// --- GL ----------------------------------------------------------------------
+const VS = `#version 300 es
+precision highp float; precision highp int;
+uniform highp usampler2D u_tex;
+uniform vec3 u_cam; uniform vec3 u_r; uniform vec3 u_d; uniform vec3 u_f;
+uniform vec2 u_view; uniform float u_focal; uniform float u_near; uniform float u_covScale;
+in vec2 a_corner; in uint a_index;
+out vec4 v_color; out vec2 v_pos;
+void main() {
+  ivec2 t0 = ivec2((a_index & 1023u) * 2u, a_index >> 10);
+  uvec4 A = texelFetch(u_tex, t0, 0), B = texelFetch(u_tex, t0 + ivec2(1, 0), 0);
+  vec3 p = uintBitsToFloat(A.xyz) - u_cam;
+  vec3 c = vec3(dot(u_r, p), dot(u_d, p), dot(u_f, p));
+  if (c.z < 0.02) { gl_Position = vec4(0, 0, 2, 1); return; }
+  vec2 h0 = unpackHalf2x16(B.x), h1 = unpackHalf2x16(B.y), h2 = unpackHalf2x16(B.z);
+  mat3 S = mat3(h0.x, h0.y, h1.x, h0.y, h1.y, h2.x, h1.x, h2.x, h2.y) * u_covScale;
+  float iz = 1.0 / c.z;
+  vec3 ja = u_focal * iz * (u_r - c.x * iz * u_f);
+  vec3 jb = u_focal * iz * (u_d - c.y * iz * u_f);
+  float a = dot(ja, S * ja) + 0.3, b = dot(ja, S * jb), d = dot(jb, S * jb) + 0.3;
+  float mid = 0.5 * (a + d), rad = length(vec2(0.5 * (a - d), b));
+  float l1 = mid + rad, l2 = max(mid - rad, 0.05);
+  vec2 v1 = abs(b) > 1e-7 ? normalize(vec2(b, l1 - a)) : (a >= d ? vec2(1, 0) : vec2(0, 1));
+  vec2 v2 = vec2(-v1.y, v1.x);
+  vec2 r = min(vec2(sqrt(l1), sqrt(l2)), vec2(512.0));
+  // fade splats that get very close to the camera or blow up on screen (always artifacts)
+  float fade = smoothstep(0.5 * u_near, 1.5 * u_near, c.z) * (1.0 - smoothstep(0.1, 0.25, r.x / min(u_view.x, u_view.y)));
+  if (fade < 0.004) { gl_Position = vec4(0, 0, 2, 1); return; }
+  vec2 center = u_focal * c.xy * iz;
+  vec2 px = center + a_corner.x * r.x * v1 + a_corner.y * r.y * v2;
+  gl_Position = vec4(2.0 * px.x / u_view.x, -2.0 * px.y / u_view.y, 0.0, 1.0);
+  v_pos = a_corner;
+  v_color = vec4(float(A.w & 255u), float((A.w >> 8) & 255u), float((A.w >> 16) & 255u), float(A.w >> 24)) / 255.0;
+  v_color.a *= fade;
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec4 v_color; in vec2 v_pos; out vec4 o;
+void main() {
+  float g = exp(-0.5 * dot(v_pos, v_pos)) * v_color.a;
+  if (g < 1.0 / 255.0) discard;
+  o = vec4(v_color.rgb * g, g);
+}`;
+
+function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = (n) => gl.getUniformLocation(prog, n);
+
+// --- sorting worker ------------------------------------------------------------
+const workerSrc = `
+let pos = null, n = 0;
+onmessage = (e) => {
+  if (e.data.pos) { pos = e.data.pos; n = pos.length / 3; return; }
+  const { cam, f, id } = e.data;
+  const depth = new Float32Array(n); let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = (pos[3*i]-cam[0])*f[0] + (pos[3*i+1]-cam[1])*f[1] + (pos[3*i+2]-cam[2])*f[2];
+    depth[i] = d; if (d > 0.02) { if (d < mn) mn = d; if (d > mx) mx = d; }
+  }
+  const B = 65536, counts = new Uint32Array(B), key = new Uint16Array(n);
+  const lmn = Math.log(Math.max(mn, 1e-4)), sc = (B - 1) / Math.max(Math.log(Math.max(mx, 1e-4)) - lmn, 1e-6);
+  let vis = 0;
+  for (let i = 0; i < n; i++) { if (depth[i] <= 0.02) { key[i] = 0; continue; } const k = (B - 1) - Math.floor((Math.log(depth[i]) - lmn) * sc); key[i] = k; counts[k]++; vis++; }
+  const starts = new Uint32Array(B); for (let i = 1; i < B; i++) starts[i] = starts[i-1] + counts[i-1];
+  const out = new Uint32Array(vis);
+  for (let i = 0; i < n; i++) if (depth[i] > 0.02) out[starts[key[i]]++] = i;
+  postMessage({ out, id }, [out.buffer]);
+};`;
+const worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+
+// --- camera -------------------------------------------------------------------
+const meta = SCENE.meta;
+document.getElementById("name").textContent = meta.name || "";
+if (meta.bg) document.body.style.background = `radial-gradient(ellipse at 50% 45%, rgb(${meta.bg.map((v) => Math.round(v * 0.55)).join(",")}) 0%, rgb(${meta.bg.map((v) => Math.round(v * 0.18)).join(",")}) 80%)`;
+const target0 = [0, 0, meta.zmed];
+const LIM = { yaw: 0.7, pitch: 0.45, dmin: 0.2, dmax: 1.5, pan: 0.45 };
+const cam = { yaw: 0, pitch: 0, dist: meta.zmed, tx: 0, ty: 0, tz: meta.zmed };
+const home = { ...cam };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function clampCam() {
+  cam.yaw = clamp(cam.yaw, -LIM.yaw, LIM.yaw); cam.pitch = clamp(cam.pitch, -LIM.pitch, LIM.pitch);
+  cam.dist = clamp(cam.dist, LIM.dmin * meta.zmed, LIM.dmax * meta.zmed);
+  const pr = LIM.pan * meta.zmed;
+  cam.tx = clamp(cam.tx, -pr, pr); cam.ty = clamp(cam.ty, -pr * 0.6, pr * 0.6); cam.tz = clamp(cam.tz, meta.zmed * 0.35, meta.zmed * 1.3);
+}
+function basis(c) {
+  const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+  const f = [sy * cp, sp, cy * cp]; // forward (y down: positive pitch looks down)
+  const pos = [c.tx - f[0] * c.dist, c.ty - f[1] * c.dist, c.tz - f[2] * c.dist];
+  let r = [f[2], 0, -f[0]]; const rl = Math.hypot(r[0], r[2]); r = [r[0] / rl, 0, r[2] / rl];
+  const d = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+  return { pos, f, r, d };
+}
+
+// --- scene upload & draw --------------------------------------------------------
+let count = 0, drawn = 0, sortId = 0, pendingResolve = [], needSort = true, sorting = false, lastSortedKey = "";
+const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+const cornerBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cornerBuf);
+const R = 2.8; gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-R, -R, R, -R, R, R, -R, R]), gl.STATIC_DRAW);
+const aC = gl.getAttribLocation(prog, "a_corner"); gl.enableVertexAttribArray(aC); gl.vertexAttribPointer(aC, 2, gl.FLOAT, false, 0, 0);
+const idxBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf);
+const aI = gl.getAttribLocation(prog, "a_index"); gl.enableVertexAttribArray(aI); gl.vertexAttribIPointer(aI, 1, gl.UNSIGNED_INT, 0, 0); gl.vertexAttribDivisor(aI, 1);
+const ebo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2, 0, 2, 3]), gl.STATIC_DRAW);
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
+  return false;
+}
+function focal() { return Math.max(canvas.width / (meta.iw || meta.w), canvas.height / (meta.ih || meta.h)) * meta.f; }
+function draw() {
+  resize();
+  const b = basis(cam);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  gl.uniform3fv(U("u_cam"), b.pos); gl.uniform3fv(U("u_r"), b.r); gl.uniform3fv(U("u_d"), b.d); gl.uniform3fv(U("u_f"), b.f);
+  gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), 0.12 * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE);
+  if (drawn) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, drawn);
+}
+function requestSort() {
+  if (sorting) { needSort = true; return; }
+  const b = basis(cam); sorting = true; needSort = false;
+  worker.postMessage({ cam: b.pos, f: b.f, id: ++sortId });
+}
+worker.onmessage = (e) => {
+  sorting = false;
+  gl.bindBuffer(gl.ARRAY_BUFFER, idxBuf); gl.bufferData(gl.ARRAY_BUFFER, e.data.out, gl.DYNAMIC_DRAW);
+  drawn = e.data.out.length; dirty = true;
+  if (needSort) requestSort();
+  else { const r = pendingResolve; pendingResolve = []; requestAnimationFrame(() => { draw(); r.forEach((f) => f()); }); }
+};
+
+let dirty = true;
+function changed() { clampCam(); dirty = true; requestSort(); }
+
+// --- interaction -----------------------------------------------------------------
+let sway = !matchMedia("(prefers-reduced-motion: reduce)").matches, swayT = 0, swayBase = null;
+const swayBtn = document.getElementById("sway");
+function setSway(on) { sway = on; swayBtn.setAttribute("aria-pressed", String(on)); swayBase = null; }
+setSway(sway);
+swayBtn.onclick = () => setSway(!sway);
+let anim = null;
+function resetView() { setSway(false); anim = { from: { ...cam }, t: 0 }; }
+document.getElementById("reset").onclick = resetView;
+
+const pointers = new Map(); let lastPinch = null;
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, btn: e.button, shift: e.shiftKey }); setSway(false); anim = null; });
+canvas.addEventListener("pointerup", (e) => { pointers.delete(e.pointerId); lastPinch = null; });
+canvas.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); lastPinch = null; });
+canvas.addEventListener("pointermove", (e) => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  const s = 1 / Math.max(canvas.clientWidth, 400);
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const mid = [(a.x + b.x) / 2, (a.y + b.y) / 2], dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (lastPinch) { cam.dist *= lastPinch.dist / dist; pan((mid[0] - lastPinch.mid[0]) * s, (mid[1] - lastPinch.mid[1]) * s); }
+    lastPinch = { mid, dist }; changed(); return;
+  }
+  if (p.btn === 2 || p.shift || p.btn === 1) pan(dx * s, dy * s);
+  else { cam.yaw -= dx * s * 2.2; cam.pitch += dy * s * 2.2; }
+  changed();
+});
+function pan(dx, dy) { const b = basis(cam), k = cam.dist * 1.2; cam.tx -= (b.r[0] * dx + b.d[0] * dy) * k; cam.ty -= (b.r[1] * dx + b.d[1] * dy) * k; cam.tz -= (b.r[2] * dx + b.d[2] * dy) * k; }
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); setSway(false); cam.dist *= Math.exp(e.deltaY * 0.0012); changed(); }, { passive: false });
+canvas.addEventListener("dblclick", resetView);
+const keys = new Set();
+addEventListener("keydown", (e) => {
+  if (e.key === "r" || e.key === "R") return resetView();
+  if (e.key === "m" || e.key === "M") return setSway(!sway);
+  keys.add(e.key.toLowerCase()); setSway(false);
+});
+addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+addEventListener("blur", () => keys.clear());
+addEventListener("resize", () => { dirty = true; });
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  if (keys.size) {
+    const b = basis(cam), v = meta.zmed * 0.5 * dt;
+    const fw = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
+    const st = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
+    if (fw) cam.dist -= fw * v; // dolly toward the focus point
+    if (st) { cam.tx += b.r[0] * st * v; cam.tz += b.r[2] * st * v; }
+    if (fw || st) changed();
+  }
+  if (anim) {
+    anim.t = Math.min(1, anim.t + dt / 0.6); const e = 1 - Math.pow(1 - anim.t, 3);
+    for (const key of Object.keys(home)) cam[key] = anim.from[key] + (home[key] - anim.from[key]) * e;
+    if (anim.t >= 1) anim = null; changed();
+  }
+  if (sway && api.ready) {
+    swayT += dt; if (!swayBase) swayBase = { ...cam, t0: swayT };
+    const t = swayT - swayBase.t0;
+    cam.yaw = swayBase.yaw + 0.22 * Math.sin(t * 0.45) * Math.min(1, t / 2);
+    cam.pitch = swayBase.pitch + 0.07 * Math.sin(t * 0.31) * Math.min(1, t / 2);
+    changed();
+  }
+  if (dirty && drawn) { draw(); dirty = false; }
+  requestAnimationFrame(frame);
+}
+
+// --- test / automation hook ---------------------------------------------------------
+api.setView = (v) => new Promise((res) => {
+  setSway(false); anim = null;
+  Object.assign(cam, home, v); clampCam(); pendingResolve.push(res); requestSort();
+});
+
+// --- boot ---------------------------------------------------------------------------
+(async () => {
+  try {
+    const layers = await Promise.all(SCENE.layers.map(async (L) => ({ color: await decode(L.color, "image/webp"), geo: await decode(L.geo, "image/png") })));
+    const g = buildLayers(meta, layers);
+    count = g.count;
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, g.tex.length / 4 / 2048, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, g.tex);
+    gl.uniform1i(U("u_tex"), 0);
+    worker.postMessage({ pos: g.pos }, [g.pos.buffer]);
+    await new Promise((res) => { pendingResolve.push(res); requestSort(); });
+    statusEl.classList.add("hide");
+    api.count = count; api.ready = true;
+    canvas.setAttribute("aria-label", `3D scene of ${meta.name || "a photo"} with ${count.toLocaleString()} gaussians. Drag to look around.`);
+    requestAnimationFrame(frame);
+  } catch (err) { fail("Could not build the splat: " + err.message); }
+})();
+</script>
+</body>
+</html>
