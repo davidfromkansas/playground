@@ -110,9 +110,10 @@ function buildLayers(meta, layers) {
       const a = tan(1, 0), b = tan(0, 1);
       let nx = a[1] * b[2] - a[2] * b[1], ny = a[2] * b[0] - a[0] * b[2], nz = a[0] * b[1] - a[1] * b[0];
       const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
-      const e2 = (0.45 * zi / f) ** 2, k2 = k * k;
       // covariance is stored as half floats: scale into a well-conditioned range first
-      const s = (u, v) => COV_SCALE * (k2 * (a[u] * a[v] + b[u] * b[v]) + e2 * [nx, ny, nz][u] * [nx, ny, nz][v]);
+      // the two surface tangents are stored (not the covariance): half floats cannot hold the
+      // covariance of a long thin splat, which punched holes in surfaces seen at a grazing angle
+      const ts = Math.sqrt(COV_SCALE) * k;
       pos.set(p, n * 3);
       const o = n * 8;
       tf[o] = p[0]; tf[o + 1] = p[1]; tf[o + 2] = p[2];
@@ -121,7 +122,7 @@ function buildLayers(meta, layers) {
       const sg = nx * p[0] + ny * p[1] + nz * p[2] > 0 ? -1 : 1;
       const q10 = (t) => Math.round((sg * t * 0.5 + 0.5) * 1022) + 1;
       tex[o + 7] = (q10(nx) | (q10(ny) << 10) | (q10(nz) << 20)) >>> 0;
-      tex[o + 4] = pack2(s(0, 0), s(0, 1)); tex[o + 5] = pack2(s(0, 2), s(1, 1)); tex[o + 6] = pack2(s(1, 2), s(2, 2));
+      tex[o + 4] = pack2(a[0] * ts, a[1] * ts); tex[o + 5] = pack2(a[2] * ts, b[0] * ts); tex[o + 6] = pack2(b[1] * ts, b[2] * ts);
       n++;
     }
   }
@@ -169,7 +170,7 @@ const VS = `#version 300 es
 precision highp float; precision highp int;
 uniform highp usampler2D u_tex;
 uniform vec3 u_cam; uniform vec3 u_r; uniform vec3 u_d; uniform vec3 u_f;
-uniform vec2 u_view; uniform float u_focal; uniform float u_near; uniform float u_covScale;
+uniform vec2 u_view; uniform float u_focal; uniform float u_near; uniform float u_covScale; uniform float u_thick;
 in vec2 a_corner; in uint a_index;
 out vec4 v_color; out vec2 v_pos;
 void main() {
@@ -185,11 +186,20 @@ void main() {
   vec3 c = vec3(dot(u_r, p), dot(u_d, p), dot(u_f, p));
   if (c.z < 0.02) { gl_Position = vec4(0, 0, 2, 1); return; }
   vec2 h0 = unpackHalf2x16(B.x), h1 = unpackHalf2x16(B.y), h2 = unpackHalf2x16(B.z);
-  mat3 S = mat3(h0.x, h0.y, h1.x, h0.y, h1.y, h2.x, h1.x, h2.x, h2.y) * u_covScale;
   float iz = 1.0 / c.z;
   vec3 ja = u_focal * iz * (u_r - c.x * iz * u_f);
   vec3 jb = u_focal * iz * (u_d - c.y * iz * u_f);
-  float a = dot(ja, S * ja) + 0.3, b = dot(ja, S * jb), d = dot(jb, S * jb) + 0.3;
+  float a, b, d;
+  if (u_thick > 0.0) { // layered scene: two tangents + a thin thickness along the normal
+    float s = sqrt(u_covScale);
+    vec3 ta = vec3(h0.x, h0.y, h1.x) * s, tb = vec3(h1.y, h2.x, h2.y) * s;
+    vec3 tn = normalize(cross(ta, tb)) * (u_thick * uintBitsToFloat(A.z));
+    vec3 pa = vec3(dot(ja, ta), dot(ja, tb), dot(ja, tn)), pb = vec3(dot(jb, ta), dot(jb, tb), dot(jb, tn));
+    a = dot(pa, pa) + 0.3; b = dot(pa, pb); d = dot(pb, pb) + 0.3;
+  } else {
+    mat3 S = mat3(h0.x, h0.y, h1.x, h0.y, h1.y, h2.x, h1.x, h2.x, h2.y) * u_covScale;
+    a = dot(ja, S * ja) + 0.3; b = dot(ja, S * jb); d = dot(jb, S * jb) + 0.3;
+  }
   float mid = 0.5 * (a + d), rad = length(vec2(0.5 * (a - d), b));
   float l1 = mid + rad, l2 = max(mid - rad, 0.05);
   vec2 v1 = abs(b) > 1e-7 ? normalize(vec2(b, l1 - a)) : (a >= d ? vec2(1, 0) : vec2(0, 1));
@@ -297,7 +307,7 @@ function draw() {
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
   gl.uniform3fv(U("u_cam"), b.pos); gl.uniform3fv(U("u_r"), b.r); gl.uniform3fv(U("u_d"), b.d); gl.uniform3fv(U("u_f"), b.f);
-  gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), (GS ? 0.03 : 0.12) * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE);
+  gl.uniform2f(U("u_view"), canvas.width, canvas.height); gl.uniform1f(U("u_focal"), focal()); gl.uniform1f(U("u_near"), (GS ? 0.03 : 0.12) * meta.zmed); gl.uniform1f(U("u_covScale"), 1 / COV_SCALE); gl.uniform1f(U("u_thick"), GS ? 0 : 0.45 / meta.f);
   if (drawn) gl.drawElementsInstanced(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0, drawn);
 }
 function requestSort() {

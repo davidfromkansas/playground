@@ -492,7 +492,7 @@ def planarize(D, f, rng=None):
     """Rooms are mostly planes, and a plane is linear in disparity over the image.  Find large
     planar patches (RANSAC on disparity) and snap them flat: walls, floors, table and counter tops
     stop bowing and wobbling when the camera moves.  D is disparity on the splat grid; f its focal."""
-    from scipy.ndimage import zoom, label, binary_erosion, gaussian_filter, binary_closing, binary_fill_holes
+    from scipy.ndimage import zoom, label, binary_erosion, gaussian_filter, binary_closing, binary_fill_holes, binary_opening, binary_dilation
     rng = rng or np.random.default_rng(0)
     H, W = D.shape
     s = 320 / W
@@ -503,12 +503,14 @@ def planarize(D, f, rng=None):
     z = 1 / np.maximum(d, 1e-6)
     P = np.stack([u * z / fs, v * z / fs, z], -1)
     n = _normals(P)
+    zs = 1 / np.maximum(gaussian_filter(d, 2.5), 1e-6)  # normals at a coarser scale: robust to pixel noise
+    ns = _normals(np.stack([u * zs / fs, v * zs / fs, zs], -1))
     lz = np.log(z)
     gy, gx = np.gradient(lz)
     smooth = np.hypot(gx, gy) < 0.05  # not a depth edge
     # orientation classes: greedy dominant directions, as in calibration
     flat = n.reshape(-1, 3); wgt = smooth.reshape(-1).astype(np.float64)
-    ratio = np.ones((h, w)); done = np.zeros((h, w), bool)
+    ratio = np.ones((h, w)); done = np.zeros((h, w), bool); plane = np.zeros((h, w))
     yy, xx = np.mgrid[0:h, 0:w]
     for _ in range(4):
         if wgt.sum() < 0.02 * h * w:
@@ -546,23 +548,60 @@ def planarize(D, f, rng=None):
                     break
                 sel = idx[inl]
                 ratio.ravel()[sel] = (A[inl] @ co) / y[inl]
+                plane.ravel()[sel] = A[inl] @ co
                 done.ravel()[sel] = True
                 comp.ravel()[sel] = False
                 # dents: patches inside the plane that read as farther (mirror-like reflections
                 # on glossy counters and floors fool the depth model).  Things standing on the
                 # plane are nearer and are left alone.
                 M = np.zeros((h, w), bool); M.ravel()[sel] = True
-                R = binary_fill_holes(binary_closing(M, iterations=4)) & ~M & ~done
                 pred = co[0] * xx + co[1] * yy + co[2]
+                # grow: everything else lying on this same plane.  The far end of a counter top is
+                # seen at such a grazing angle that its normals are noise and it was never
+                # classified; other counters at the same height share the plane too.
+                pn = np.array([co[0] * fs, co[1] * fs, co[0] * (w / 2 - 0.5) + co[1] * (h / 2 - 0.5) + co[2]])
+                pn /= np.linalg.norm(pn) + 1e-12
+                cand = ~done & (pred > 0) & (np.abs(d - pred) < 0.04 * pred) & (np.abs(ns @ pn) > np.cos(np.radians(30)))
+                cl, ck = label(binary_opening(cand, iterations=2))
+                if ck:
+                    touch = np.unique(cl[binary_dilation(M, iterations=3)])
+                    cs = np.bincount(cl.ravel())
+                    keep = np.zeros(ck + 1, bool); keep[touch] = True; keep |= cs > 0.003 * h * w; keep[0] = False
+                    G = binary_dilation(keep[cl], iterations=2) & cand
+                    ratio[G] = pred[G] / d[G]; plane[G] = pred[G]; done |= G; comp &= ~G; M |= G
+                R = binary_fill_holes(binary_closing(M, iterations=4)) & ~M & ~done
                 dent = R & (d < pred) & (d > 0.5 * pred)
                 ratio[dent] = pred[dent] / d[dent]
+                plane[dent] = pred[dent]
                 done |= dent
     # spread each plane's correction a little into its unclassified rim, then upsample
     num = gaussian_filter(np.where(done, ratio, 0.0), 1.5); den = gaussian_filter(done.astype(np.float64), 1.5)
     ratio = np.where(done, ratio, np.where(den > 0.3, num / np.maximum(den, 1e-6), 1.0))
     ratio = gaussian_filter(ratio, 1.2)  # blend the seams between neighbouring planes
     r = np.asarray(Image.fromarray(ratio.astype(np.float32)).resize((W, H), Image.BICUBIC))
-    return D * np.clip(r, 0.9, 2.0), float(done.mean())
+    out = D * np.clip(r, 0.9, 2.0)
+    # well inside a plane, use the plane itself: the leftover pixel-level depth noise folds a
+    # surface seen at a grazing angle (far end of a counter top) and tears holes in it
+    core = binary_erosion(done, iterations=2)
+    pn = gaussian_filter(np.where(core, plane, 0.0), 1.0); pd = gaussian_filter(core.astype(np.float64), 1.0)
+    exact = np.where(pd > 1e-3, pn / np.maximum(pd, 1e-6), 0.0)
+    up = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((W, H), Image.BILINEAR))
+    wgt = np.clip((up(pd) - 0.5) * 4, 0, 1) * (up((pd > 1e-3).astype(np.float64)) > 0.999)
+    out = out * (1 - wgt) + up(exact) * wgt
+    return out, float(done.mean())
+
+
+def calm_surfaces(D):
+    """Remove pixel-level depth ripple (a few percent, in stripes a few rows tall) that the depth
+    model leaves on glossy surfaces.  Seen at a grazing angle the ripple folds the surface over
+    itself and tears holes in it.  Only changes of noise size are applied, so real steps stay."""
+    from scipy.ndimage import median_filter, gaussian_filter
+    out = D
+    for size in ((11, 5), (5, 11)):
+        m = median_filter(out, size=size)
+        out = np.where(np.abs(m - out) < 0.06 * out, m, out)
+    g = gaussian_filter(out, 1.5)
+    return np.where(np.abs(g - out) < 0.02 * out, g, out)
 
 
 def compress_far(z):
@@ -696,6 +735,7 @@ def main(argv=None):
     log("filling hidden surfaces ...")
     f = (W / 2) / np.tan(np.radians(fov) / 2)
     Dp, frac = planarize(d + b, f)
+    Dp = calm_surfaces(Dp)
     d = np.maximum(Dp - b, 0)
     log(f"snapped {frac:.0%} of the scene onto planes")
     with stage("border"):
