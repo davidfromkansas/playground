@@ -3,7 +3,7 @@
   "description": "Turn one photo, several photos or a video into a 3D Gaussian splat you can orbit and step into. Ships as the /splat plugin and runs on your own machine.",
   "tags": ["3D", "Gaussian Splatting", "AI"],
   "createdAt": "2026-12-08",
-  "updatedAt": "2026-12-08T15:00:00Z",
+  "updatedAt": "2026-12-08T17:15:00Z",
   "hidden": false,
   "public": false
 }
