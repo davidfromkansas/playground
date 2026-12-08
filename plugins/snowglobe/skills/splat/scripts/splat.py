@@ -339,7 +339,27 @@ def pad_scene(rgb, d, pad, inpaint=None):
         return a
     ring = np.concatenate([d[:3].ravel(), d[-3:].ravel(), d[:, :3].ravel(), d[:, -3:].ravel()])
     # never extrapolate closer than the photo's own border (would put walls in front of the camera)
+    from scipy.ndimage import median_filter, uniform_filter1d
+    strip = max(8, W // 10)
+    def side_cap(a):  # a: HxW, border along axis 1 at index 0 -> per-row robust disparity of the inner strip
+        return uniform_filter1d(np.median(a[:, :strip], axis=1), max(3, H // 20), mode="nearest")
+    # thin near slivers hugging the border (door frames, wall corners) have unreliable depth:
+    # seat them at the depth of what is next to them
+    e = max(2, W // 60)
+    def seat(a):
+        cap = uniform_filter1d(np.median(a[:, e:e + strip], axis=1), max(3, a.shape[0] // 20), mode="nearest")
+        a[:, :e] = np.minimum(a[:, :e], cap[:, None])
+    d = d.copy(); seat(d); seat(d[:, ::-1]); seat(d.T); seat(d.T[:, ::-1])
+    capL, capR = side_cap(d), side_cap(d[:, ::-1])
+    capT, capB = side_cap(d.T), side_cap(d.T[:, ::-1])
     d2 = np.clip(ext2(d, True), 0.6 * ring.min(), ring.max())
+    d2[pad:pad + H, :pad] = np.minimum(d2[pad:pad + H, :pad], capL[:, None])
+    d2[pad:pad + H, pad + W:] = np.minimum(d2[pad:pad + H, pad + W:], capR[:, None])
+    d2[:pad, pad:pad + W] = np.minimum(d2[:pad, pad:pad + W], capT[None, :])
+    d2[pad + H:, pad:pad + W] = np.minimum(d2[pad + H:, pad:pad + W], 1.15 * capB[None, :])
+    for ys, xs, c in ((slice(0, pad), slice(0, pad), min(capL[0], capT[0])), (slice(0, pad), slice(pad + W, None), min(capR[0], capT[-1])),
+                      (slice(pad + H, None), slice(0, pad), min(capL[-1], capB[0])), (slice(pad + H, None), slice(pad + W, None), min(capR[-1], capB[-1]))):
+        d2[ys, xs] = np.minimum(d2[ys, xs], c)
     # smooth the extrapolated band (per-row slopes are noisy)
     yy0, xx0 = np.mgrid[0:H + 2 * pad, 0:W + 2 * pad]
     outside = (yy0 < pad) | (yy0 >= H + pad) | (xx0 < pad) | (xx0 >= W + pad)
@@ -349,7 +369,7 @@ def pad_scene(rgb, d, pad, inpaint=None):
     dist = np.maximum(np.maximum(pad - yy, yy - (H + pad - 1)), np.maximum(pad - xx, xx - (W + pad - 1))).clip(0)
     if inpaint is not None:
         c2 = inpaint(c2, dist > 0)
-        alpha = np.clip(1 - dist / pad, 0, 1) ** 0.8
+        alpha = np.clip((1 - dist / pad) / 0.35, 0, 1)  # opaque, soft only at the outer rim
         return c2, d2, alpha.astype(np.float32)
     # blur the replicated colour more the farther it is from the photo
     for s in (2, 5, 10):
@@ -361,27 +381,29 @@ def pad_scene(rgb, d, pad, inpaint=None):
 
 
 def flatten_openings(d):
-    """Windows/doorways show far-away content through a small hole.  Single-view parallax
-    there tears badly, so seat that content just behind the surrounding wall, like a backdrop."""
-    from scipy.ndimage import gaussian_filter, binary_opening, binary_dilation
+    """Windows/doorways show far-away content through a hole in a wall.  Single-view parallax
+    there tears badly, so seat the whole opening (panes and mullions) on the surrounding wall,
+    like a picture of the outdoors."""
+    from scipy.ndimage import gaussian_filter, binary_opening, binary_closing, binary_dilation, distance_transform_edt
     H, W = d.shape
     sig = max(H, W) / 14
-    far = (d < 0.06) & (d < 0.35 * gaussian_filter(d, sig))  # near-"infinite" depth: outdoors seen through an opening
+    far = (d < 0.06) & (d < 0.35 * gaussian_filter(d, sig))  # near-"infinite" depth seen through an opening
     far = binary_opening(far, iterations=2)
     if far.mean() < 0.002:
         return d
-    ring = binary_dilation(far, iterations=max(3, int(max(H, W) / 150))) & ~far
-    w = ring.astype(np.float64)
-    fill = d.copy()
-    for s in (sig / 8, sig / 4, sig / 2, sig):  # normalized convolution from the surrounding wall
-        num = gaussian_filter(np.where(ring, d, 0.0), s); den = gaussian_filter(w, s)
-        est = num / np.maximum(den, 1e-9)
-        fill = np.where(far & (den > 1e-4) & (fill == d), est, fill)
-    target = np.minimum(d, 0.0) + 0.93 * fill  # slightly behind the wall plane
-    # keep the original relief inside the opening, but compressed hard
-    rel = d - gaussian_filter(np.where(far, d, 0), 3) / np.maximum(gaussian_filter(far.astype(float), 3), 1e-6)
-    out = np.where(far, np.maximum(target + 0.1 * rel, 0.3 * target), d)
-    return gaussian_filter(out, 1.0) * far + d * ~far
+    g = max(2, W // 120)
+    region = binary_dilation(binary_closing(far, iterations=g), iterations=g)  # join panes, cover frames
+    ring = binary_dilation(region, iterations=g) & ~region
+    from scipy.ndimage import label, median as nd_median
+    lab, n = label(binary_dilation(region, iterations=g))
+    med = nd_median(d, labels=np.where(ring, lab, 0), index=np.arange(n + 1))  # typical wall depth per opening
+    ring &= d > 0.6 * med[lab]
+    region |= binary_dilation(region, iterations=g) & (d <= 0.6 * med[lab])
+    _, (iy, ix) = distance_transform_edt(~ring, return_indices=True)
+    fill = d[iy, ix]
+    num = gaussian_filter(np.where(region, fill, 0.0), g * 2.0); den = gaussian_filter(region.astype(np.float64), g * 2.0)
+    fill = num / np.maximum(den, 1e-6)
+    return np.where(region, np.maximum(0.985 * fill, d * 0), d)
 
 
 def compress_far(z):
@@ -491,7 +513,9 @@ def main(argv=None):
     rgb = np.asarray(big, np.float32) / 255
     d = np.asarray(Image.fromarray(disp.astype(np.float32)).resize((W, H), Image.BICUBIC))
     d = flatten_openings(np.clip(d, 0, 1))
+    from scipy.ndimage import median_filter
     d = sharpen_depth_edges(np.clip(guided_depth(d, rgb, max(2, W // 300)), 0, 1), r=max(2, W // 400))
+    d = median_filter(d, 5)
     pad = int(round(a.pad * min(W, H)))
     inpaint = Inpainter(device, cfg["ai_res"]) if device else None
     log("filling hidden surfaces ...")
@@ -504,10 +528,11 @@ def main(argv=None):
 
     # 'rubber sheet' pixels on blurred depth edges are mixed fg/bg: move them to the far
     # surface and let the synthesized layer redraw them
-    from scipy.ndimage import maximum_filter
+    from scipy.ndimage import maximum_filter, binary_opening, binary_closing
     drop = np.zeros(z.shape, bool)
     for _ in range(3):
-        sheet = cut_sheets(z, f, cx, cy)
+        sheet = binary_closing(binary_opening(cut_sheets(z, f, cx, cy)), iterations=2)
+        sheet &= ~binary_opening(sheet, iterations=max(4, iw // 150))
         if sheet.mean() < 1e-4:
             break
         drop |= sheet

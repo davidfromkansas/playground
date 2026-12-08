@@ -73,6 +73,7 @@ function toHalf(v) {
 }
 const pack2 = (a, b) => (toHalf(a) | (toHalf(b) << 16)) >>> 0;
 
+const ZOOM = 1.1; // frame slightly inside the photo so parallax has room before its border shows
 const COV_SCALE = (SCENE.meta.f / SCENE.meta.zmed) ** 2;
 // --- build gaussians from depth layers (mirrors gaussians() in splat.py) ------
 function buildLayers(meta, layers) {
@@ -136,7 +137,7 @@ void main() {
   float facing = 1.0;
   if (B.w != 0u) { // single-photo surfaces are only known from the front: hide them from behind / edge-on
     vec3 n = (vec3(float(B.w & 1023u), float((B.w >> 10) & 1023u), float((B.w >> 20) & 1023u)) - 1.0) / 511.0 - 1.0;
-    facing = smoothstep(0.015, 0.09, -dot(normalize(n), normalize(p)));
+    facing = smoothstep(-0.03, 0.02, -dot(normalize(n), normalize(p)));
     if (facing <= 0.0) { gl_Position = vec4(0, 0, 2, 1); return; }
   }
   vec3 c = vec3(dot(u_r, p), dot(u_d, p), dot(u_f, p));
@@ -245,7 +246,7 @@ function resize() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
   return false;
 }
-function focal() { return Math.max(canvas.width / (meta.iw || meta.w), canvas.height / (meta.ih || meta.h)) * meta.f; }
+function focal() { return ZOOM * Math.max(canvas.width / (meta.iw || meta.w), canvas.height / (meta.ih || meta.h)) * meta.f; }
 function draw() {
   resize();
   const b = basis(cam);
@@ -361,6 +362,7 @@ api.setView = (v) => new Promise((res) => {
     await new Promise((res) => { pendingResolve.push(res); requestSort(); });
     statusEl.classList.add("hide");
     api.count = count; api.ready = true;
+    if (window.parent !== window) window.parent.postMessage({ snowglobe: "ready", name: meta.name }, "*");
     canvas.setAttribute("aria-label", `3D scene of ${meta.name || "a photo"} with ${count.toLocaleString()} gaussians. Drag to look around.`);
     requestAnimationFrame(frame);
   } catch (err) { fail("Could not build the splat: " + err.message); }
