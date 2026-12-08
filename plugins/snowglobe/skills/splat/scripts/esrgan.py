@@ -48,12 +48,14 @@ def load(path, device):
 
 
 @torch.no_grad()
-def upscale(net, img, device, tile=256, pad=12):
+def upscale(net, img, device, tile=256, pad=12, half=False):
     """img: float32 HxWx3 in 0..1 -> 4x upscaled float32."""
     import numpy as np
-    x = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))[None].to(device)
+    dtype = torch.float16 if half else torch.float32
+    net = net.to(dtype)
+    x = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))[None].to(device, dtype)
     _, _, H, W = x.shape
-    out = torch.zeros(1, 3, H * 4, W * 4, device=device)
+    out = torch.zeros(1, 3, H * 4, W * 4, device=device, dtype=dtype)
     for y0 in range(0, H, tile):
         for x0 in range(0, W, tile):
             y1, x1 = min(y0 + tile, H), min(x0 + tile, W)
@@ -61,4 +63,4 @@ def upscale(net, img, device, tile=256, pad=12):
             yb, xb = min(y1 + pad, H), min(x1 + pad, W)
             o = net(x[:, :, ya:yb, xa:xb])
             out[:, :, y0 * 4:y1 * 4, x0 * 4:x1 * 4] = o[:, :, (y0 - ya) * 4:(y0 - ya + y1 - y0) * 4, (x0 - xa) * 4:(x0 - xa + x1 - x0) * 4]
-    return out[0].clamp(0, 1).permute(1, 2, 0).cpu().numpy()
+    return out[0].float().clamp(0, 1).permute(1, 2, 0).cpu().numpy()

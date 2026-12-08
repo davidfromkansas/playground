@@ -3,3 +3,7 @@ scipy>=1.11
 pillow>=10.0
 onnxruntime>=1.18
 torch>=2.3
+transformers>=4.45; sys_platform == "darwin" and platform_machine == "arm64"
+# video input: camera poses (all platforms), Metal training on Apple Silicon
+pycolmap>=3.11
+msplat>=1.1; sys_platform == "darwin" and platform_machine == "arm64"
