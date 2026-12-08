@@ -32,7 +32,7 @@ The rest of each run's total is Python and torch start-up plus imports.
 | dining | 17.2 s | 4.5 s | 1,179,648 |
 | living | 17.2 s | 4.4 s | 1,179,648 |
 
-The process total includes about 5 s of model load, about 5 s of imports, and pre/post-processing. The first run also downloaded the checkpoint (about 2.6 GB) from Apple's CDN.
+The process total includes about 5 s of model load, about 5 s of imports, and pre/post-processing. The first run also downloaded the checkpoint (2.8 GB) from Apple's CDN.
 SHARP always emits the same fixed number of gaussians (1,179,648). There is no EXIF focal length in the samples, so it assumed 30 mm.
 
 ## Screenshots

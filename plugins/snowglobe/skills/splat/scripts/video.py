@@ -143,27 +143,32 @@ def solve_poses(imgs, work, matcher):
     if matcher == "exhaustive" or (matcher == "auto" and n <= 120):
         pycolmap.match_exhaustive(db)
     else:
-        pairing = pycolmap.SequentialPairingOptions(); pairing.overlap = 20; pairing.quadratic_overlap = True
+        pairing = pycolmap.SequentialPairingOptions(); pairing.overlap = 30; pairing.quadratic_overlap = True
         pycolmap.match_sequential(db, pairing_options=pairing)
     # global SfM (GLOMAP-style) first: 1.6x faster than incremental on a 150-frame clip, same
-    # registration; incremental is the fallback when the global solve leaves frames out
-    recs = {}
+    # registration. When it leaves frames out, also run incremental and keep whichever connects more.
+    cands = []
     if hasattr(pycolmap, "global_mapping"):
         try:
-            recs = pycolmap.global_mapping(db, imgs, sparse)
+            g = sparse / "global"; g.mkdir()
+            cands += [(g / str(k), r) for k, r in pycolmap.global_mapping(db, imgs, g).items()]
         except Exception as e:
             log(f"global mapping failed ({type(e).__name__}); trying incremental")
-    if not recs or max(r.num_reg_images() for r in recs.values()) < 0.7 * n:
-        shutil.rmtree(sparse, ignore_errors=True); sparse.mkdir(parents=True)
-        recs = pycolmap.incremental_mapping(db, imgs, sparse)
-    if not recs:
+    if not cands or max(r.num_reg_images() for _, r in cands) < 0.7 * n:
+        i = sparse / "incremental"; i.mkdir()
+        cands += [(i / str(k), r) for k, r in pycolmap.incremental_mapping(db, imgs, i).items()]
+    if not cands:
         raise RuntimeError("COLMAP could not register the frames (too little texture or motion?)")
-    best_id, rec = max(recs.items(), key=lambda kv: kv[1].num_reg_images())
+    model_dir, rec = max(cands, key=lambda c: c[1].num_reg_images())
     log(f"registered {rec.num_reg_images()}/{n} frames, {rec.num_points3D()} points "
-        f"(model {best_id} of {len(recs)})")
-    if rec.num_reg_images() < max(8, 0.3 * n):
+        f"({model_dir.parent.name}, largest of {len(cands)} models)")
+    # a long walk-through (several rooms, lens switches) may only connect in parts: train the
+    # largest connected part rather than giving up on the video
+    if rec.num_reg_images() < max(20, 0.25 * n):
         raise RuntimeError(f"only {rec.num_reg_images()} of {n} frames got a pose")
-    pycolmap.undistort_images(dense, sparse / str(best_id), imgs, output_type="COLMAP")
+    if rec.num_reg_images() < 0.7 * n:
+        log(f"note: only {rec.num_reg_images()}/{n} frames connect into one scene; training that part")
+    pycolmap.undistort_images(dense, model_dir, imgs, output_type="COLMAP")
     # trainers look for sparse/0
     s0 = dense / "sparse" / "0"; s0.mkdir(parents=True, exist_ok=True)
     for f in list((dense / "sparse").glob("*.bin")):
@@ -326,10 +331,9 @@ def main(argv=None):
         log(f"falling back to the single-photo pipeline on the sharpest frame ({best.name})")
         report["fallback"] = str(e)
         keep = work / "best.jpg"; shutil.copy(best, keep)
-        sys.path.insert(0, str(HERE))
-        import splat
+        # separate process: torch and pycolmap each bring their own OpenMP runtime
         with stage("single-photo"):
-            splat.main([str(keep), "-o", str(out)])
+            subprocess.run([sys.executable, str(HERE / "splat.py"), str(keep), "-o", str(out)], check=True)
         report["gaussians"] = ply_count(ply)
     report["stages"] = {k: round(v, 1) for k, v in TIMES.items()}
     report["total_s"] = round(time.time() - t0, 1)
