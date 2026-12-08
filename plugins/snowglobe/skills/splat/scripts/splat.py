@@ -166,6 +166,56 @@ def estimate_disparity(im, model, width, device=None):
     return d / max(d.max(), 1e-6)
 
 
+# ---------------------------------------------------------------- optional engine: Apple SHARP
+SHARP_INSTALL = 'pip install "git+https://github.com/apple/ml-sharp.git"  (into Snowglobe\'s venv: ' \
+                'VIRTUAL_ENV=~/.cache/snowglobe/venv uv pip install ...)'
+SHARP_LICENCE = ("SHARP's weights are an Apple Machine Learning Research Model: non-commercial research use "
+                 "only (no product development or commercial use). See LICENSE_MODEL in apple/ml-sharp.")
+
+
+def sharp_available():
+    try:
+        import sharp.models  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def depth_sharp(im, src, device, fov=None):
+    """Hybrid engine: geometry from Apple SHARP, everything else from Snowglobe.
+
+    SHARP predicts 2 layers x 768 x 768 gaussians laid out on the input view's pixel grid
+    (camera at the origin, OpenCV axes). Per pixel we take the front layer where it is solid and
+    the back layer where it is not, which is what a depth render from the source camera shows.
+    Returns (disparity normalised to max 1, horizontal fov in degrees)."""
+    import torch
+    from sharp.models import PredictorParams, create_predictor
+    from sharp.cli.predict import predict_image, DEFAULT_MODEL_URL
+    from sharp.utils import io as sio
+    if fov:
+        f_px = (im.width / 2) / np.tan(np.radians(fov) / 2)
+    else:  # SHARP's own focal guess (EXIF 35mm-equivalent, else 30 mm), scaled to the upscaled image
+        try:
+            _, _, f0 = sio.load_rgb(Path(src))
+            f_px = f0 * im.width / Image.open(src).width if Image.open(src).width else f0
+        except Exception:
+            f_px = sio.convert_focallength(im.width, im.height, 30.0)
+    sd = torch.hub.load_state_dict_from_url(DEFAULT_MODEL_URL, progress=False)
+    net = create_predictor(PredictorParams()); net.load_state_dict(sd); net.eval().to(device)
+    g = predict_image(net, np.asarray(im), float(f_px), torch.device(device))
+    M = g.mean_vectors[0].float().cpu().numpy(); O = g.opacities[0].float().cpu().numpy()
+    side = int(round((M.shape[0] / 2) ** 0.5))
+    Z = M[:, 2].reshape(2, side, side); O = O.reshape(2, side, side)
+    front = Z[0] <= Z[1]
+    zf, zb = np.where(front, Z[0], Z[1]), np.where(front, Z[1], Z[0])
+    of = np.where(front, O[0], O[1])
+    z = np.where(of >= 0.5, zf, zb)
+    z = np.asarray(Image.fromarray(z.astype(np.float32)).resize((im.width, im.height), Image.BILINEAR))
+    d = 1 / np.maximum(z, 1e-4)
+    del net; torch.mps.empty_cache() if device == "mps" else None
+    return d / d.max(), float(np.degrees(2 * np.arctan(im.width / 2 / f_px)))
+
+
 # ---------------------------------------------------------------- AI fill-in and sharpening
 class Inpainter:
     """LaMa: fills masked regions with plausible content (hidden surfaces, border outpainting)."""
@@ -686,6 +736,10 @@ def main(argv=None):
     ap.add_argument("--pad", type=float, default=0.22, help="extrapolated border, fraction of the short side")
     ap.add_argument("--reach", type=float, default=0.14, help="how far hidden surfaces are synthesized, fraction of width")
     ap.add_argument("--no-ply", action="store_true")
+    ap.add_argument("--engine", choices=["snowglobe", "sharp", "auto"], default="snowglobe",
+                    help="depth/geometry engine. sharp = hybrid: Apple SHARP geometry + Snowglobe colour, "
+                         "hidden layers and viewer (optional install, research-only licence). "
+                         "auto = sharp when installed, else snowglobe")
     args = sys.argv[1:] if argv is None else argv
     if any(not x.startswith("-") and Path(x).suffix.lower() in VIDEO_EXTS for x in args):
         sys.path.insert(0, str(HERE))
@@ -710,11 +764,25 @@ def main(argv=None):
         log("upscaling ...")
         with stage("upscale"):
             im = ai_upscale(im, device, cfg["res"])
-    log("estimating depth ...")
-    with stage("depth"):
-        disp = estimate_disparity(im, cfg["model"], cfg["depth_res"], device)
-    with stage("calibrate"):
-        fov, b = calibrate(disp, a.fov, a.shift)
+    engine = a.engine
+    if engine != "snowglobe" and (device is None or not sharp_available()):
+        if engine == "sharp":
+            log("SHARP engine requested but not usable here: " + ("no GPU/torch" if device is None else "not installed"))
+            log("  install: " + SHARP_INSTALL)
+            log("  licence: " + SHARP_LICENCE)
+            log("  falling back to the snowglobe engine")
+        engine = "snowglobe"
+    log(f"estimating depth ({engine}) ...")
+    if engine == "sharp":
+        log("note: " + SHARP_LICENCE)
+        with stage("depth"):
+            disp, sfov = depth_sharp(im, src, device, a.fov)
+        fov, b = sfov, (a.shift if a.shift else 1e-3)  # SHARP depth is already metric: no shift to solve
+    else:
+        with stage("depth"):
+            disp = estimate_disparity(im, cfg["model"], cfg["depth_res"], device)
+        with stage("calibrate"):
+            fov, b = calibrate(disp, a.fov, a.shift)
     log(f"fov {fov:.0f} deg, shift {b:.3f}")
 
     # splat grid

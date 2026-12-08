@@ -19,6 +19,7 @@ Runs locally on the user's own hardware. Apple Silicon (Metal), NVIDIA (CUDA) an
    - One photo: depth estimation + AI fill-in of hidden surfaces + AI upscaling.
    - A video or several photos of the same place: camera poses are recovered and a real multi-view splat is trained. If poses can't be recovered it falls back to the sharpest single image.
    - Useful flags: `--quality low|medium|high|max` (default `auto`), `--no-ply`, `--fov <deg>` if the auto field of view looks wrong.
+   - `--engine sharp` (single photo only) uses Apple's SHARP for depth. It is an optional install, and its weights are licensed for non-commercial research only, so use it only when the user asks for it. If it is not installed the script prints the install command and uses the default engine.
    - Run `splat.sh --help` for everything else instead of reading the source.
 3. The script prints the path of `index.html` last. Tell the user where it is and open it (`open` on macOS, `xdg-open` on Linux, `start` on Windows). The page is self-contained, so it can be double-clicked, emailed or hosted anywhere. `scene.ply` next to it is a standard 3D Gaussian Splatting file for other tools.
 4. Reply in two or three plain lines: where the viewer is, how long it took, and how to move around (drag to orbit, right-drag or two fingers to pan, scroll or pinch to zoom, WASD to move, R to reset).
