@@ -1,0 +1,9 @@
+{
+  "name": "snowglobe",
+  "version": "0.1.0",
+  "description": "Turn a photo, several photos, or a video into a navigable 3D Gaussian splat with a self-contained web viewer. Runs locally on your own hardware.",
+  "author": { "name": "davidfromkansas" },
+  "repository": "https://github.com/davidfromkansas/playground",
+  "license": "MIT",
+  "keywords": ["gaussian-splatting", "3d", "depth", "viewer"]
+}

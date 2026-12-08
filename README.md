@@ -45,6 +45,10 @@ for s in playground naming; do mkdir -p ~/.claude/skills/$s && curl -fsSL https:
 
 To update the skill later, run the same command again.
 
+## Plugins
+
+- **[Snowglobe](plugins/snowglobe/README.md)**: `/splat` turns a photo, several photos or a video into a 3D Gaussian splat you can explore in the browser. Runs locally. Install in Claude Code with `/plugin marketplace add davidfromkansas/playground` then `/plugin install snowglobe@playground`.
+
 ## Set up a Mac for iOS apps
 
 iOS apps need a Mac with Xcode. The rules live in [AGENTS.md](AGENTS.md), which most coding agents read automatically, so this works with Claude Code, Codex, Antigravity, Cursor and others. Agents running in the cloud without a Mac can write iOS code but can't build or test it.
