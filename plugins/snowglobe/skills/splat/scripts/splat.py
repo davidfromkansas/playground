@@ -289,55 +289,87 @@ def roll(a, dy, dx, fill):
     return out
 
 
-def occluder_region(lz, reach):
-    from scipy.ndimage import binary_dilation, maximum_filter
-    near_edge = np.zeros(lz.shape, bool)
+def background_candidates(D, reach):
+    """For every pixel in front of a depth edge: disparity of the hidden surface behind it,
+    extrapolated linearly (planes are linear in disparity) from the far side of the edge."""
+    from scipy.ndimage import distance_transform_edt
+    H, W = D.shape
+    lz = -np.log(D)
+    far_edge = np.zeros(D.shape, bool)
     for dy, dx in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
-        near_edge |= (roll(lz, dy, dx, np.nan) - lz) > 0.06  # neighbour clearly farther -> occluding edge
-    region = binary_dilation(near_edge, iterations=reach)
-    return region & ((maximum_filter(lz, 2 * reach + 1) - lz) > 0.06)
+        far_edge |= (lz - roll(lz, dy, dx, np.inf)) > 0.06  # a neighbour is clearly nearer than me
+    if not far_edge.any():
+        return np.zeros(D.shape, bool), D
+    dist, (iy, ix) = distance_transform_edt(~far_edge, return_indices=True)
+    yy, xx = np.mgrid[0:H, 0:W]
+    L = np.maximum(dist, 1.0)
+    uy, ux = (yy - iy) / L, (xx - ix) / L
+    Dq = D[iy, ix]
+    best = np.zeros_like(D); wsum = np.zeros_like(D)
+    for s in (max(4, reach // 10), max(8, reach // 5)):  # look past the edge on the far side
+        sy = np.clip(np.round(iy - uy * s), 0, H - 1).astype(int)
+        sx = np.clip(np.round(ix - ux * s), 0, W - 1).astype(int)
+        Ds = D[sy, sx]
+        ok = np.abs(Ds - Dq) < 0.2 * Dq
+        best += np.where(ok, (Dq - Ds) / s, 0.0); wsum += 1
+    slope = best / wsum
+    Db = np.clip(Dq + slope * dist, 0.6 * Dq, 1.8 * Dq)
+    cand = (dist > 0) & (dist <= reach) & (Db < D * 0.96)
+    return cand, Db
 
 
-def background_layer(rgb, z, reach, inpaint=None):
-    """Synthesize the surfaces hidden behind foreground edges.
-    Geometry: push the far side's depth inward, then smooth.  Colour: AI inpainting."""
-    from scipy.ndimage import gaussian_filter
-    lz = np.log(z)
-    region = occluder_region(lz, reach)
-    known = ~region
-    bz = np.where(known, z, 0.0)
-    bc = np.where(known[..., None], rgb, 0.0)
-    filled = known.copy()
-    for _ in range(reach + 2):
-        acc_z = np.zeros_like(z); acc_c = np.zeros_like(rgb); cnt = np.zeros_like(z)
-        for dy, dx in shifts8():
-            fz = roll(bz, dy, dx, 0.0); ff = roll(filled, dy, dx, False)
-            ok = ff & ~filled & (fz > z * 1.04)
-            acc_z += np.where(ok, fz, 0); cnt += ok
-            if inpaint is None:
-                acc_c += np.where(ok[..., None], roll(bc, dy, dx, 0.0), 0)
-        new = cnt > 0
-        if not new.any():
-            break
-        bz[new] = acc_z[new] / cnt[new]
-        if inpaint is None:
-            bc[new] = acc_c[new] / cnt[new, None]
-        filled |= new
-    mask = filled & region & (bz > z * 1.04)
-    # smooth the synthesized geometry (removes propagation streaks)
-    lb = np.where(mask, np.log(np.maximum(bz, 1e-6)), 0)
-    num = gaussian_filter(lb, 3.0); den = gaussian_filter(mask.astype(np.float64), 3.0)
-    bz = np.where(mask, np.exp(num / np.maximum(den, 1e-6)), z)
-    mask &= bz > z * 1.03
+def background_layer(rgb, z, reach, inpaint=None, drop=None):
+    """Synthesize the surfaces hidden behind foreground objects.
+    Geometry: extend the far surface under the occluder.  Colour: AI inpainting.
+    `drop` marks mixed fg/bg pixels on depth edges; they are replaced by this layer."""
+    from scipy.ndimage import gaussian_filter, binary_dilation
+    D = 1.0 / z
+    mask, Db = background_candidates(D, reach)
+    # smooth the synthesized geometry (per-pixel slopes are noisy)
+    for sig in (2.0, 5.0):
+        num = gaussian_filter(np.where(mask, Db, 0.0), sig); den = gaussian_filter(mask.astype(np.float64), sig)
+        Db = np.where(mask, num / np.maximum(den, 1e-6), Db)
+    Db = np.minimum(Db, D * 0.97)
+    bz = np.where(mask, 1.0 / Db, z)
+    # colour fringe on the far side of every edge is contaminated by the object in front
+    lz = np.log(z); far_edge = np.zeros(z.shape, bool)
+    for dy, dx in [(0, 1), (1, 0), (0, -1), (-1, 0)]:
+        far_edge |= (lz - roll(lz, dy, dx, np.inf)) > 0.06
+    fringe = binary_dilation(far_edge, iterations=2) & ~mask
+    extra = fringe if drop is None else (fringe | (drop & ~mask))
     if inpaint is not None:
-        # let the inpainter see a wider occluder footprint so fg colours don't leak in
-        big = occluder_region(lz, int(reach * 1.6)) | mask
-        bc = inpaint(rgb, big)
+        big, _ = background_candidates(D, int(reach * 1.5))  # hide whole occluders from the inpainter
+        bc = inpaint(rgb, binary_dilation(big | mask | extra, iterations=3))
     else:
-        blur = np.stack([gaussian_filter(np.where(mask, bc[..., k], 0), 2.0) for k in range(3)], -1)
-        wsum = gaussian_filter(mask.astype(np.float32), 2.0)[..., None]
-        bc = np.where(mask[..., None], blur / np.maximum(wsum, 1e-3), bc)
-    return mask, bc, bz
+        from scipy.ndimage import distance_transform_edt
+        _, (iy, ix) = distance_transform_edt(mask | extra, return_indices=True)
+        bc = rgb[iy, ix]
+        bc = np.stack([gaussian_filter(bc[..., k], 3.0) for k in range(3)], -1)
+    return mask | extra, bc, bz, extra
+
+
+def cut_sheets(z, f, cx, cy):
+    """Pixels on a blurred depth edge form a 'rubber sheet' joining foreground to background.
+    They are nearly parallel to the viewing ray; find them so they can be dropped."""
+    H, W = z.shape
+    u, v = np.meshgrid(np.arange(W) + 0.5, np.arange(H) + 0.5)
+    P = np.stack([(u - cx) * z / f, (v - cy) * z / f, z], -1)
+    n = np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0))
+    n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-12
+    ray = P / np.linalg.norm(P, axis=-1, keepdims=True)
+    return np.abs((n * ray).sum(-1)) < 0.045
+
+
+def guided_depth(d, rgb, r, eps=2e-4):
+    """Guided filter: make depth edges follow the photo's colour edges."""
+    from scipy.ndimage import uniform_filter
+    g = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+    k = 2 * r + 1
+    mg, md = uniform_filter(g, k), uniform_filter(d, k)
+    cov = uniform_filter(g * d, k) - mg * md
+    var = uniform_filter(g * g, k) - mg * mg
+    a = cov / (var + eps); b = md - a * mg
+    return uniform_filter(a, k) * g + uniform_filter(b, k)
 
 
 def pad_scene(rgb, d, pad, inpaint=None):
@@ -365,7 +397,27 @@ def pad_scene(rgb, d, pad, inpaint=None):
         return a
     ring = np.concatenate([d[:3].ravel(), d[-3:].ravel(), d[:, :3].ravel(), d[:, -3:].ravel()])
     # never extrapolate closer than the photo's own border (would put walls in front of the camera)
+    from scipy.ndimage import median_filter, uniform_filter1d
+    strip = max(8, W // 10)
+    def side_cap(a):  # a: HxW, border along axis 1 at index 0 -> per-row robust disparity of the inner strip
+        return uniform_filter1d(np.median(a[:, :strip], axis=1), max(3, H // 20), mode="nearest")
+    # thin near slivers hugging the border (door frames, wall corners) have unreliable depth:
+    # seat them at the depth of what is next to them
+    e = max(2, W // 60)
+    def seat(a):
+        cap = uniform_filter1d(np.median(a[:, e:e + strip], axis=1), max(3, a.shape[0] // 20), mode="nearest")
+        a[:, :e] = np.minimum(a[:, :e], cap[:, None])
+    d = d.copy(); seat(d); seat(d[:, ::-1]); seat(d.T); seat(d.T[:, ::-1])
+    capL, capR = side_cap(d), side_cap(d[:, ::-1])
+    capT, capB = side_cap(d.T), side_cap(d.T[:, ::-1])
     d2 = np.clip(ext2(d, True), 0.6 * ring.min(), ring.max())
+    d2[pad:pad + H, :pad] = np.minimum(d2[pad:pad + H, :pad], capL[:, None])
+    d2[pad:pad + H, pad + W:] = np.minimum(d2[pad:pad + H, pad + W:], capR[:, None])
+    d2[:pad, pad:pad + W] = np.minimum(d2[:pad, pad:pad + W], capT[None, :])
+    d2[pad + H:, pad:pad + W] = np.minimum(d2[pad + H:, pad:pad + W], 1.15 * capB[None, :])
+    for ys, xs, c in ((slice(0, pad), slice(0, pad), min(capL[0], capT[0])), (slice(0, pad), slice(pad + W, None), min(capR[0], capT[-1])),
+                      (slice(pad + H, None), slice(0, pad), min(capL[-1], capB[0])), (slice(pad + H, None), slice(pad + W, None), min(capR[-1], capB[-1]))):
+        d2[ys, xs] = np.minimum(d2[ys, xs], c)
     # smooth the extrapolated band (per-row slopes are noisy)
     yy0, xx0 = np.mgrid[0:H + 2 * pad, 0:W + 2 * pad]
     outside = (yy0 < pad) | (yy0 >= H + pad) | (xx0 < pad) | (xx0 >= W + pad)
@@ -375,7 +427,7 @@ def pad_scene(rgb, d, pad, inpaint=None):
     dist = np.maximum(np.maximum(pad - yy, yy - (H + pad - 1)), np.maximum(pad - xx, xx - (W + pad - 1))).clip(0)
     if inpaint is not None:
         c2 = inpaint(c2, dist > 0)
-        alpha = np.clip(1 - dist / pad, 0, 1) ** 0.8
+        alpha = np.clip((1 - dist / pad) / 0.35, 0, 1)  # opaque, soft only at the outer rim
         return c2, d2, alpha.astype(np.float32)
     # blur the replicated colour more the farther it is from the photo
     for s in (2, 5, 10):
@@ -384,6 +436,32 @@ def pad_scene(rgb, d, pad, inpaint=None):
         c2 = c2 * (1 - w) + bl * w
     alpha = np.clip(1 - dist / pad, 0, 1) ** 1.5
     return c2, d2, alpha.astype(np.float32)
+
+
+def flatten_openings(d):
+    """Windows/doorways show far-away content through a hole in a wall.  Single-view parallax
+    there tears badly, so seat the whole opening (panes and mullions) on the surrounding wall,
+    like a picture of the outdoors."""
+    from scipy.ndimage import gaussian_filter, binary_opening, binary_closing, binary_dilation, distance_transform_edt
+    H, W = d.shape
+    sig = max(H, W) / 14
+    far = (d < 0.06) & (d < 0.35 * gaussian_filter(d, sig))  # near-"infinite" depth seen through an opening
+    far = binary_opening(far, iterations=2)
+    if far.mean() < 0.002:
+        return d
+    g = max(2, W // 120)
+    region = binary_dilation(binary_closing(far, iterations=g), iterations=g)  # join panes, cover frames
+    ring = binary_dilation(region, iterations=g) & ~region
+    from scipy.ndimage import label, median as nd_median
+    lab, n = label(binary_dilation(region, iterations=g))
+    med = nd_median(d, labels=np.where(ring, lab, 0), index=np.arange(n + 1))  # typical wall depth per opening
+    ring &= d > 0.6 * med[lab]
+    region |= binary_dilation(region, iterations=g) & (d <= 0.6 * med[lab])
+    _, (iy, ix) = distance_transform_edt(~ring, return_indices=True)
+    fill = d[iy, ix]
+    num = gaussian_filter(np.where(region, fill, 0.0), g * 2.0); den = gaussian_filter(region.astype(np.float64), g * 2.0)
+    fill = num / np.maximum(den, 1e-6)
+    return np.where(region, np.maximum(0.985 * fill, d * 0), d)
 
 
 def compress_far(z):
@@ -459,7 +537,7 @@ def main(argv=None):
     ap.add_argument("--fov", type=float, help="horizontal field of view in degrees (auto)")
     ap.add_argument("--shift", type=float, help="disparity shift (auto)")
     ap.add_argument("--pad", type=float, default=0.22, help="extrapolated border, fraction of the short side")
-    ap.add_argument("--reach", type=float, default=0.08, help="how far hidden surfaces are synthesized, fraction of width")
+    ap.add_argument("--reach", type=float, default=0.14, help="how far hidden surfaces are synthesized, fraction of width")
     ap.add_argument("--no-ply", action="store_true")
     args = sys.argv[1:] if argv is None else argv
     if any(not x.startswith("-") and Path(x).suffix.lower() in VIDEO_EXTS for x in args):
@@ -500,7 +578,10 @@ def main(argv=None):
         big = big.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
     rgb = np.asarray(big, np.float32) / 255
     d = np.asarray(Image.fromarray(disp.astype(np.float32)).resize((W, H), Image.BICUBIC))
-    d = sharpen_depth_edges(np.clip(d, 0, 1))
+    d = flatten_openings(np.clip(d, 0, 1))
+    from scipy.ndimage import median_filter
+    d = sharpen_depth_edges(np.clip(guided_depth(d, rgb, max(2, W // 300)), 0, 1), r=max(2, W // 400))
+    d = median_filter(d, 5)
     pad = int(round(a.pad * min(W, H)))
     with stage("inpaint"):
         inpaint = Inpainter(device, cfg["ai_res"]) if device else None
@@ -512,11 +593,34 @@ def main(argv=None):
     cx, cy = W / 2 + pad, H / 2 + pad
     iw, ih = W, H
     H, W = z.shape
-    zfar = float(z.max()); znear = float(z.min())
 
+    # 'rubber sheet' pixels on blurred depth edges are mixed fg/bg: move them to the far
+    # surface and let the synthesized layer redraw them
+    from scipy.ndimage import maximum_filter, binary_opening, binary_closing
+    drop = np.zeros(z.shape, bool)
+    for _ in range(3):
+        sheet = binary_closing(binary_opening(cut_sheets(z, f, cx, cy)), iterations=2)
+        sheet &= ~binary_opening(sheet, iterations=max(4, iw // 150))
+        if sheet.mean() < 1e-4:
+            break
+        drop |= sheet
+        z = np.where(sheet, maximum_filter(z, 2 * max(2, iw // 400) + 1), z)
     reach = int(a.reach * iw)
     with stage("hidden"):
-        bmask, bcol, bz = background_layer(rgb, z, reach, inpaint)
+        bmask, bcol, bz, extra = background_layer(rgb, z, reach, inpaint, drop)
+    alpha = np.where(extra, 0.0, alpha).astype(np.float32)
+    zfar = float(max(z.max(), bz.max())); znear = float(z.min())
+    # how far the eye may travel sideways/up/down before it would enter near walls or furniture
+    u_, v_ = np.meshgrid(np.arange(W) + 0.5 - cx, np.arange(H) + 0.5 - cy)
+    zm = float(np.median(z)); solid = alpha > 0.5
+    X, Y = u_ * z / f, v_ * z / f
+    R = np.sqrt(X * X + Y * Y + z * z)
+    def room(sel, default):  # distance from the photo's eye to the nearest geometry on that side
+        r = R[sel & solid]
+        return float(min(default, 0.55 * np.percentile(r, 1))) if r.size > 500 else default
+    box = dict(xl=room(X < 0, 0.34 * zm), xr=room(X > 0, 0.34 * zm), yu=room(Y < 0, 0.22 * zm), yd=room(Y > 0, 0.16 * zm))
+    thumb = Image.fromarray((rgb * 255).astype(np.uint8)).resize((48, max(1, round(48 * H / W))), Image.BILINEAR)
+    tb = io.BytesIO(); thumb.save(tb, "JPEG", quality=70)
     log(f"grid {W}x{H}, {bmask.sum()} hidden-surface pixels")
 
     k = 0.6
@@ -525,7 +629,8 @@ def main(argv=None):
         bg = encode_layer(bcol, bz, bmask, znear, zfar)
     meta = dict(w=W, h=H, iw=iw, ih=ih, pad=pad, f=f, cx=cx, cy=cy, znear=znear, zfar=zfar, k=k, fov=fov,
                 zmed=float(np.median(z)), name=src.stem,
-                bg=[int(v) for v in (np.median(rgb.reshape(-1, 3), 0) * 255)])
+                bg=[int(v) for v in (np.median(rgb.reshape(-1, 3), 0) * 255)], box=box,
+                backdrop="data:image/jpeg;base64," + base64.b64encode(tb.getvalue()).decode())
     html = (HERE / "viewer.html").read_text()
     payload = json.dumps(dict(meta=meta, layers=[dict(color=fg[0], geo=fg[1]), dict(color=bg[0], geo=bg[1])]))
     html = html.replace("/*__SCENE__*/null", payload)

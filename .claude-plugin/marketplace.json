@@ -1,0 +1,11 @@
+{
+  "name": "playground",
+  "owner": { "name": "davidfromkansas" },
+  "plugins": [
+    {
+      "name": "snowglobe",
+      "source": "./plugins/snowglobe",
+      "description": "/splat: photo, photos or video to a navigable 3D Gaussian splat, made locally."
+    }
+  ]
+}
