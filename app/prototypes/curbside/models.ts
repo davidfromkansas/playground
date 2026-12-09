@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { ModelId } from "./types";
 import { box, cyl, domeShade, mat, rod, shadowed, tube } from "./model-kit";
+import { aeron } from "./model-chair";
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -37,77 +38,6 @@ function desk() {
   g.add(box(1.2, 0.04, 0.05, steel, 0, 0.71, 0)); // crossbar
   // Programmable handset under the front-right edge.
   g.add(box(0.14, 0.022, 0.06, mat.plasticBlack(), 0.48, 0.72, 0.36, 0.006));
-  return g;
-}
-
-function curvedBack(width: number, height: number) {
-  const geo = new THREE.PlaneGeometry(width, height, 24, 24);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const t = (y + height / 2) / height; // 0 bottom → 1 top
-    const taper = 0.78 + 0.22 * Math.sin(t * Math.PI * 0.85);
-    const nx = x * taper;
-    const wrap = Math.pow(nx / (width / 2), 2) * 0.07;
-    const lumbar = Math.sin(t * Math.PI) * 0.035;
-    pos.setXYZ(i, nx, y, wrap + lumbar);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function chair() {
-  const g = new THREE.Group();
-  const black = mat.onyx();
-  const chrome = mat.chrome();
-  // Five-star base with casters.
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    const end = v(Math.cos(a) * 0.33, 0.075, Math.sin(a) * 0.33);
-    g.add(rod(v(0, 0.1, 0), end, 0.022, black));
-    const caster = cyl(0.03, 0.03, 0.025, mat.plasticBlack(), end.x, 0.032, end.z, 16);
-    caster.rotation.z = Math.PI / 2;
-    caster.rotation.y = a;
-    g.add(caster);
-  }
-  g.add(cyl(0.05, 0.06, 0.06, black, 0, 0.1, 0));
-  g.add(cyl(0.028, 0.028, 0.22, black, 0, 0.23, 0));
-  g.add(cyl(0.02, 0.02, 0.1, chrome, 0, 0.38, 0));
-  g.add(box(0.2, 0.05, 0.22, black, 0, 0.43, 0, 0.015)); // tilt housing
-  // Seat: frame plus pellicle mesh.
-  g.add(box(0.5, 0.035, 0.46, black, 0, 0.465, 0.02, 0.016));
-  const seatMesh = box(0.46, 0.012, 0.42, mat.mesh(), 0, 0.486, 0.02, 0.005);
-  g.add(seatMesh);
-  // Spine up to the back.
-  g.add(rod(v(0, 0.45, -0.18), v(0, 0.62, -0.27), 0.022, black));
-  // Back: curved pellicle with a perimeter frame.
-  const backGroup = new THREE.Group();
-  const bw = 0.46;
-  const bh = 0.56;
-  const back = new THREE.Mesh(curvedBack(bw, bh), mat.mesh());
-  backGroup.add(back);
-  const edge = back.geometry.attributes.position;
-  const ring: THREE.Vector3[] = [];
-  const cols = 25;
-  const pick = (c: number, r: number) =>
-    new THREE.Vector3().fromBufferAttribute(edge, r * cols + c);
-  for (let c = 0; c < cols; c++) ring.push(pick(c, 0));
-  for (let r = 0; r < cols; r++) ring.push(pick(cols - 1, r));
-  for (let c = cols - 1; c >= 0; c--) ring.push(pick(c, cols - 1));
-  for (let r = cols - 1; r >= 0; r--) ring.push(pick(0, r));
-  backGroup.add(tube(ring, 0.014, black, 200));
-  // Adjustable lumbar pad.
-  backGroup.add(box(0.3, 0.06, 0.03, black, 0, -0.12, 0.05, 0.012));
-  backGroup.position.set(0, 0.86, -0.27);
-  backGroup.rotation.x = -0.14;
-  g.add(backGroup); // edges and lumbar bulge toward +z, the sitter
-  // Arms.
-  for (const s of [-1, 1]) {
-    g.add(rod(v(s * 0.24, 0.47, -0.12), v(s * 0.27, 0.56, -0.06), 0.018, black));
-    g.add(rod(v(s * 0.27, 0.56, -0.06), v(s * 0.27, 0.65, 0.0), 0.018, black));
-    g.add(box(0.075, 0.028, 0.24, black, s * 0.27, 0.67, 0.04, 0.012));
-  }
   return g;
 }
 
@@ -332,7 +262,7 @@ function monitor() {
 
 const builders: Record<ModelId, () => THREE.Object3D> = {
   desk,
-  chair,
+  chair: aeron,
   dining,
   trashcan,
   "lamp-single": lampSingle,

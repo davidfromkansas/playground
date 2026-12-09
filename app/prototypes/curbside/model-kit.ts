@@ -175,3 +175,25 @@ export function domeShade(radius: number) {
   g.add(bulb);
   return g;
 }
+
+/**
+ * A bar along +x from 0 to `length` whose width (z) and height taper from
+ * the first to the second value, its far end dropping by `drop`.
+ */
+export function taperedBar(
+  length: number,
+  [w0, w1]: [number, number],
+  [h0, h1]: [number, number],
+  drop = 0,
+) {
+  const geo = new THREE.BoxGeometry(length, 1, 1, 12, 1, 1);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const t = pos.getX(i) / length + 0.5;
+    const w = w0 + (w1 - w0) * t;
+    const h = h0 + (h1 - h0) * t;
+    pos.setXYZ(i, t * length, pos.getY(i) * h - drop * t * t, pos.getZ(i) * w);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
