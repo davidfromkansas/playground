@@ -1,82 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
-// Shared materials and primitive helpers for the procedural product models.
+// Shared primitive helpers for the procedural product models.
 // Units are meters; every model stands on y = 0 and is centered on x/z.
-
-export const mat = {
-  bamboo: () =>
-    new THREE.MeshStandardMaterial({ color: 0xd9b27c, roughness: 0.55 }),
-  bambooEdge: () =>
-    new THREE.MeshStandardMaterial({ color: 0xc69a62, roughness: 0.6 }),
-  steelDark: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0x2b2d30,
-      roughness: 0.45,
-      metalness: 0.7,
-    }),
-  brushed: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xc9ccd0,
-      roughness: 0.32,
-      metalness: 0.95,
-    }),
-  chrome: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xe8e8e8,
-      roughness: 0.12,
-      metalness: 1,
-    }),
-  onyx: () =>
-    new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.75 }),
-  mesh: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0x18191b,
-      roughness: 0.9,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-    }),
-  plasticBlack: () =>
-    new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.4 }),
-  pine: () =>
-    new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.6 }),
-  pineLight: () =>
-    new THREE.MeshStandardMaterial({ color: 0x9c6a40, roughness: 0.6 }),
-  marble: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xf1efea,
-      roughness: 0.18,
-      metalness: 0.05,
-    }),
-  shadeOuter: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xd8d8d8,
-      roughness: 0.2,
-      metalness: 1,
-      side: THREE.DoubleSide,
-    }),
-  bulb: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xfff4d6,
-      emissive: 0xffe2a8,
-      emissiveIntensity: 2.2,
-    }),
-  fabric: () =>
-    new THREE.MeshStandardMaterial({ color: 0xf4f3f0, roughness: 0.95 }),
-  fabricSide: () =>
-    new THREE.MeshStandardMaterial({ color: 0xe2e4e8, roughness: 0.95 }),
-  piping: () =>
-    new THREE.MeshStandardMaterial({ color: 0x4a5160, roughness: 0.8 }),
-  bezel: () =>
-    new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.5 }),
-  silver: () =>
-    new THREE.MeshStandardMaterial({
-      color: 0xb8bcc2,
-      roughness: 0.35,
-      metalness: 0.85,
-    }),
-};
 
 export function shadowed<T extends THREE.Object3D>(o: T): T {
   o.traverse((c) => {
@@ -139,43 +65,6 @@ export function tube(
   );
 }
 
-/** A straight rod between two points. */
-export function rod(
-  a: THREE.Vector3,
-  b: THREE.Vector3,
-  radius: number,
-  m: THREE.Material,
-) {
-  const dir = new THREE.Vector3().subVectors(b, a);
-  const mesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, dir.length(), 12),
-    m,
-  );
-  mesh.position.copy(a).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0),
-    dir.normalize(),
-  );
-  return mesh;
-}
-
-/** A dome lamp shade opening downward, with a glowing bulb inside. */
-export function domeShade(radius: number) {
-  const g = new THREE.Group();
-  const shell = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2),
-    mat.shadeOuter(),
-  );
-  g.add(shell);
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 0.32, 20, 12),
-    mat.bulb(),
-  );
-  bulb.position.y = radius * 0.25;
-  g.add(bulb);
-  return g;
-}
-
 /**
  * A bar along +x from 0 to `length` whose width (z) and height taper from
  * the first to the second value, its far end dropping by `drop`.
@@ -196,4 +85,41 @@ export function taperedBar(
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+/** A canvas-drawn texture (sRGB, repeat-wrapped). */
+export function canvasTexture(
+  w: number,
+  h: number,
+  draw: (c: CanvasRenderingContext2D, w: number, h: number) => void,
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) draw(ctx, w, h);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Deterministic pseudo-random numbers, so textures are identical every render. */
+export function rng(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+
+/** A flat profile (x along, y up) extruded `depth` along z, centered on z. */
+export function profile(shape: THREE.Shape, depth: number, m: THREE.Material) {
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: false,
+    curveSegments: 24,
+  });
+  geo.translate(0, 0, -depth / 2);
+  return new THREE.Mesh(geo, m);
 }

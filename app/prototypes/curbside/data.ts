@@ -15,6 +15,7 @@ export const items: SaleItem[] = [
       "Natural bamboo top",
       "Top size 60 × 30 in",
       "Electric up and down height adjustment",
+      "White 3-stage frame",
     ],
   },
   {
@@ -79,7 +80,7 @@ export const items: SaleItem[] = [
     originalPrice: 509,
     store: "Mattress Firm",
     url: "https://www.mattressfirm.com/br800-greenwood-135-plush-pillow-top-mattress/5637591589.p?variantid=5637592413",
-    specs: ["13.5 in plush pillow top"],
+    specs: ["Full size, 54 × 75 in", "13.5 in plush pillow top"],
   },
   {
     id: "monitor",

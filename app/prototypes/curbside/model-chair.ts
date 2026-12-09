@@ -87,34 +87,36 @@ function pellicle() {
 
 /** Shield-shaped back outline: narrow at the seat, widest near the top. */
 function backOutline() {
+  // About 50 cm across the top, pinched to 36 cm at the lumbar waist,
+  // a broad rounded U at the bottom; 64 cm tall.
   const s = new THREE.Shape();
   s.moveTo(0, 0);
-  s.lineTo(0.115, 0);
-  s.quadraticCurveTo(0.155, 0, 0.16, 0.04);
-  s.bezierCurveTo(0.18, 0.2, 0.245, 0.3, 0.252, 0.44);
-  s.bezierCurveTo(0.258, 0.54, 0.235, 0.59, 0.16, 0.605);
-  s.quadraticCurveTo(0, 0.632, -0.16, 0.605);
-  s.bezierCurveTo(-0.235, 0.59, -0.258, 0.54, -0.252, 0.44);
-  s.bezierCurveTo(-0.245, 0.3, -0.18, 0.2, -0.16, 0.04);
-  s.quadraticCurveTo(-0.155, 0, -0.115, 0);
+  s.lineTo(0.13, 0);
+  s.quadraticCurveTo(0.2, 0, 0.2, 0.07);
+  s.bezierCurveTo(0.2, 0.15, 0.18, 0.2, 0.18, 0.26);
+  s.bezierCurveTo(0.18, 0.36, 0.25, 0.45, 0.25, 0.54);
+  s.bezierCurveTo(0.25, 0.61, 0.21, 0.635, 0.14, 0.638);
+  s.quadraticCurveTo(0, 0.65, -0.14, 0.638);
+  s.bezierCurveTo(-0.21, 0.635, -0.25, 0.61, -0.25, 0.54);
+  s.bezierCurveTo(-0.25, 0.45, -0.18, 0.36, -0.18, 0.26);
+  s.bezierCurveTo(-0.18, 0.2, -0.2, 0.15, -0.2, 0.07);
+  s.quadraticCurveTo(-0.2, 0, -0.13, 0);
   s.closePath();
   return s;
 }
 
 /** Seat outline in plan (x across, y = depth toward the back). */
 function seatOutline() {
+  // 43 cm deep, 40 cm across the front, 51 cm at the widest (rear third).
   const s = new THREE.Shape();
-  // Front edge (y = -0.225) is wider than the back (y = 0.205).
-  s.moveTo(0, -0.232);
-  s.quadraticCurveTo(0.17, -0.235, 0.235, -0.2);
-  s.quadraticCurveTo(0.262, -0.17, 0.255, -0.1);
-  s.bezierCurveTo(0.245, 0.05, 0.215, 0.16, 0.17, 0.195);
-  s.quadraticCurveTo(0.14, 0.215, 0.09, 0.215);
-  s.lineTo(-0.09, 0.215);
-  s.quadraticCurveTo(-0.14, 0.215, -0.17, 0.195);
-  s.bezierCurveTo(-0.215, 0.16, -0.245, 0.05, -0.255, -0.1);
-  s.quadraticCurveTo(-0.262, -0.17, -0.235, -0.2);
-  s.quadraticCurveTo(-0.17, -0.235, 0, -0.232);
+  s.moveTo(0, -0.215);
+  s.quadraticCurveTo(0.15, -0.222, 0.2, -0.19);
+  s.bezierCurveTo(0.235, -0.15, 0.255, -0.02, 0.255, 0.06);
+  s.bezierCurveTo(0.255, 0.15, 0.22, 0.205, 0.15, 0.21);
+  s.lineTo(-0.15, 0.21);
+  s.bezierCurveTo(-0.22, 0.205, -0.255, 0.15, -0.255, 0.06);
+  s.bezierCurveTo(-0.255, -0.02, -0.235, -0.15, -0.2, -0.19);
+  s.quadraticCurveTo(-0.15, -0.222, 0, -0.215);
   return s;
 }
 
@@ -158,13 +160,13 @@ function base(onyx: THREE.Material, wheel: THREE.Material) {
 export function aeron() {
   const g = new THREE.Group();
   const onyx = new THREE.MeshStandardMaterial({
-    color: 0x1f1f21,
-    roughness: 0.82,
-    metalness: 0.05,
+    color: 0x2b2a2b,
+    roughness: 0.85,
+    metalness: 0,
   });
   const satin = new THREE.MeshStandardMaterial({
-    color: 0x18181a,
-    roughness: 0.55,
+    color: 0x2e2e2e,
+    roughness: 0.5,
   });
   const weave = pellicle();
   g.add(base(onyx, satin));
@@ -203,12 +205,12 @@ export function aeron() {
   backGroup.add(new THREE.Mesh(bend(back.frame, shapeBack), onyx));
   backGroup.add(new THREE.Mesh(bend(back.panel, shapeBack), weave));
   // Adjustable lumbar: a pad behind the pellicle with a paddle each side.
-  const lumbar = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.07, 0.02, 3, 0.009), onyx);
-  lumbar.position.set(0, 0.2, 0.012);
+  const lumbar = new THREE.Mesh(new RoundedBoxGeometry(0.33, 0.07, 0.02, 3, 0.009), onyx);
+  lumbar.position.set(0, 0.25, -0.012); // behind the mesh at the waist
   backGroup.add(lumbar);
   for (const s of [-1, 1]) {
     const paddle = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.05, 0.016, 2, 0.007), onyx);
-    paddle.position.set(s * 0.195, 0.2, 0.0);
+    paddle.position.set(s * 0.2, 0.25, -0.01);
     backGroup.add(paddle);
   }
   backGroup.position.set(0, 0.53, -0.215);
@@ -216,27 +218,31 @@ export function aeron() {
   g.add(backGroup);
 
   for (const s of [-1, 1]) {
-    // Back supports: from the back's lower corners down into the mechanism.
+    // Back supports wrap forward from the back's lower corners to the
+    // round Harmonic tilt hubs at the seat's rear sides.
     g.add(
       tube(
-        [v(s * 0.15, 0.56, -0.215), v(s * 0.175, 0.47, -0.19), v(s * 0.16, 0.42, -0.12), v(s * 0.11, 0.41, -0.06)],
+        [v(s * 0.19, 0.55, -0.22), v(s * 0.205, 0.47, -0.19), v(s * 0.2, 0.43, -0.13), v(s * 0.12, 0.41, -0.06)],
         0.019,
         onyx,
         24,
       ),
     );
-    // Arm stalk: rises from the back support and curves up to the pad.
+    g.add(cyl(0.032, 0.032, 0.035, onyx, s * 0.2, 0.43, -0.13, 32).rotateZ(Math.PI / 2));
+    // Swan-neck arm stalk from beside the hub up to the pad.
     g.add(
       tube(
-        [v(s * 0.17, 0.45, -0.17), v(s * 0.235, 0.5, -0.15), v(s * 0.262, 0.58, -0.11), v(s * 0.268, 0.655, -0.06)],
-        0.017,
+        [v(s * 0.21, 0.445, -0.12), v(s * 0.265, 0.5, -0.11), v(s * 0.29, 0.58, -0.08), v(s * 0.29, 0.65, -0.05)],
+        0.018,
         onyx,
         24,
       ),
     );
-    const pad = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.03, 0.255, 4, 0.014), satin);
-    pad.position.set(s * 0.272, 0.675, 0.0);
-    pad.rotation.y = s * 0.1;
+    // Slider housing under the pad (fully adjustable arms).
+    g.add(new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.03, 0.1, 2, 0.01), onyx).translateX(s * 0.29).translateY(0.655).translateZ(-0.02));
+    const pad = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.026, 0.25, 4, 0.012), satin);
+    pad.position.set(s * 0.292, 0.682, 0.0);
+    pad.rotation.y = s * 0.08;
     g.add(pad);
   }
   return g;
