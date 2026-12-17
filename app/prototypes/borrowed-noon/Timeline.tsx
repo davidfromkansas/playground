@@ -17,6 +17,7 @@ const radiation = history
   .join(" ");
 
 export function Timeline({
+  shot,
   time,
   playing,
   speed,
@@ -170,7 +171,9 @@ export function Timeline({
             aria-current={Math.abs(e.at - time) < 10 ? "step" : undefined}
             aria-label={e.name}
             title={e.name}
-            onClick={() => update({ time: e.at, shot: "Tour" })}
+            onClick={() =>
+              update({ time: e.at, shot: shot === "Celestial" ? shot : "Tour" })
+            }
           >
             <span className="xl:hidden">
               {["Eclipse", "Night", "Thaw", "Sling", "Dawn", "Heat", "Tide"][i]}

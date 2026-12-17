@@ -18,6 +18,7 @@ import type { Playback } from "./types";
 
 export function Observatory() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const labels = useRef<HTMLDivElement>(null);
   const clock = useRef<Playback>({
     time: 0,
     playing: false,
@@ -97,7 +98,13 @@ export function Observatory() {
         lastSample = sample(lastTime);
       }
       const s = lastSample;
-      const stereo = scene?.draw(s, state.shot, now, motion.matches);
+      const stereo = scene?.draw(
+        s,
+        state.shot,
+        now,
+        motion.matches,
+        state.reverse,
+      );
       if (stereo)
         score.current?.play(s, stereo, state.playing && !document.hidden);
       frame = requestAnimationFrame(render);
@@ -105,6 +112,7 @@ export function Observatory() {
     try {
       scene = createScene(
         element,
+        labels.current!,
         () => {
           if (clock.current.shot !== "Free") {
             posthog.capture("borrowed-noon_exploration_started");
@@ -149,6 +157,20 @@ export function Observatory() {
           className="absolute inset-0 size-full cursor-grab active:cursor-grabbing"
           aria-label="Three suns above a changing planet. Drag to look around, pinch or scroll to fly."
         />
+        <div
+          ref={labels}
+          hidden={snapshot.shot !== "Celestial"}
+          className="pointer-events-none absolute inset-0"
+        >
+          {["Planet", "Sun A", "Sun B", "Sun C"].map((name) => (
+            <span
+              key={name}
+              className="absolute top-0 left-0 w-14 rounded-full bg-card/85 text-center font-mono text-xs leading-5 text-foreground"
+            >
+              {name}
+            </span>
+          ))}
+        </div>
         {status !== "ready" ? (
           <div
             role="status"
