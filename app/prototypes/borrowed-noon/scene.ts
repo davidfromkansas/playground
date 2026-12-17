@@ -4,6 +4,7 @@ import world from "./world.png";
 import relief from "./valley.png";
 import { sample, smooth } from "./orbit";
 import { duration } from "./data";
+import { frameCelestial } from "./celestial";
 import type { Shot } from "./types";
 import { groundVertex, groundFragment, atmosphere } from "./landscape";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -39,6 +40,7 @@ function corona() {
 
 export function createScene(
   canvas: HTMLCanvasElement,
+  labels: HTMLDivElement,
   explore: () => void,
   ready: () => void,
   fail: (error: unknown) => void,
@@ -224,10 +226,15 @@ export function createScene(
     return star;
   });
   const axis = new T.Vector3(0, 1, 0);
-  const paths = [globe, ...bodies].map((_, i) => {
+  const subjects = [globe, ...bodies];
+  const fade = new T.BufferAttribute(new Float32Array(80 * 4), 4);
+  for (let j = 0; j < fade.count; j++)
+    fade.setXYZW(j, 1, 1, 1, (1 - j / (fade.count - 1)) ** 1.5);
+  const paths = subjects.map((_, i) => {
     const track = new T.BufferGeometry();
     const coordinates = new T.BufferAttribute(new Float32Array(80 * 3), 3);
     track.setAttribute("position", coordinates);
+    track.setAttribute("color", fade);
     const line = new T.Line(
       track,
       new T.LineBasicMaterial({
@@ -258,6 +265,7 @@ export function createScene(
   const stereo = [0, 0, 0];
   const right = new T.Vector3();
   let previous = -1,
+    lastReverse = false,
     lastShot: Shot = "Tour",
     started = -1;
   const origin = rig.position.clone();
@@ -268,14 +276,36 @@ export function createScene(
       shot: Shot,
       now: number,
       reduced: boolean,
+      reverse: boolean,
     ) {
       const { time, phase, temperature, distance, suns, orbit } = s;
-      if (!dirty && previous === time && lastShot === shot && started < 0)
+      const celestial = shot === "Celestial";
+      if (
+        !dirty &&
+        previous === time &&
+        lastShot === shot &&
+        lastReverse === reverse &&
+        started < 0
+      )
         return stereo;
       if (shot !== lastShot) {
         origin.copy(rig.position);
-        started = reduced || shot === "Free" ? -1 : now;
+        started =
+          reduced || shot === "Free" || celestial || lastShot === "Celestial"
+            ? -1
+            : now;
+        if (celestial || lastShot === "Celestial") {
+          for (const { line } of paths) {
+            line.material.vertexColors = celestial;
+            line.material.needsUpdate = true;
+          }
+          if (!celestial) {
+            const { clientWidth: w, clientHeight: h } = canvas;
+            camera.setViewOffset(w, h, 0, -h * 0.055, w, h);
+          }
+        }
       }
+      lastReverse = reverse;
       lastShot = shot;
       previous = time;
       center.fromArray(s.center);
@@ -320,7 +350,7 @@ export function createScene(
             loop.scale.setScalar(0.65 + 0.48 * Math.sin(phase * 27 + j) ** 4),
           );
       });
-      if (shot !== "Free") {
+      if (shot !== "Free" && !celestial) {
         const radius =
           shot === "Tour"
             ? distance
@@ -350,29 +380,48 @@ export function createScene(
           if (t >= 1) started = -1;
         }
       }
-      controls.update();
-      const radius = rig.position.length();
-      const dive = 1 - smooth((radius - 1.08) / 1.8);
-      const horizon = 1 - smooth((radius - 1.009) / 0.29);
-      const yaw =
-        orbit +
-        controls.getAzimuthalAngle() -
-        smooth((radius - 6) / 10) * Math.sin(phase * 3) * 0.64;
-      const angle = T.MathUtils.lerp(controls.getPolarAngle(), 0, dive);
-      camera.position.setFromSphericalCoords(radius, angle, yaw).add(center);
-      camera.rotation.set(
-        angle -
-          Math.PI / 2 +
-          horizon * (1.56 + (Math.PI / 2 - controls.getPolarAngle()) * 0.86),
-        yaw,
-        0,
-        "YXZ",
-      );
-      camera.near = radius > 2 ? 0.02 : 0.00025;
-      basin.visible = radius < 3;
-      uniforms.terrainFade.value = 1 - smooth((radius - 1.2) / 1.8);
-      camera.fov = baseFov + 10 * horizon;
-      camera.updateProjectionMatrix();
+      if (celestial) {
+        camera.near = 0.02;
+        camera.fov = baseFov;
+        basin.visible = false;
+        uniforms.terrainFade.value = 0;
+        frameCelestial(
+          camera,
+          subjects,
+          labels.children,
+          canvas.clientWidth,
+          canvas.clientHeight,
+        );
+        // Seed Free's planet-relative rig from this world-space viewpoint.
+        rig.position.copy(camera.position).sub(center);
+        const correction =
+          smooth((rig.position.length() - 6) / 10) * Math.sin(phase * 3) * 0.64;
+        rig.position.applyAxisAngle(axis, correction - orbit);
+      } else {
+        controls.update();
+        const radius = rig.position.length();
+        const dive = 1 - smooth((radius - 1.08) / 1.8);
+        const horizon = 1 - smooth((radius - 1.009) / 0.29);
+        const yaw =
+          orbit +
+          controls.getAzimuthalAngle() -
+          smooth((radius - 6) / 10) * Math.sin(phase * 3) * 0.64;
+        const angle = T.MathUtils.lerp(controls.getPolarAngle(), 0, dive);
+        camera.position.setFromSphericalCoords(radius, angle, yaw).add(center);
+        camera.rotation.set(
+          angle -
+            Math.PI / 2 +
+            horizon * (1.56 + (Math.PI / 2 - controls.getPolarAngle()) * 0.86),
+          yaw,
+          0,
+          "YXZ",
+        );
+        camera.near = radius > 2 ? 0.02 : 0.00025;
+        basin.visible = radius < 3;
+        uniforms.terrainFade.value = 1 - smooth((radius - 1.2) / 1.8);
+        camera.fov = baseFov + 10 * horizon;
+        camera.updateProjectionMatrix();
+      }
       right.set(1, 0, 0).applyQuaternion(camera.quaternion);
       positions.forEach((p, i) => {
         stereo[i] = target
@@ -380,14 +429,17 @@ export function createScene(
           .normalize()
           .dot(right);
       });
-      const visibility = smooth((radius - 5) / 9);
+      const visibility = celestial
+        ? 1
+        : smooth((rig.position.length() - 5) / 9);
       for (const { line } of paths) {
         line.visible = visibility > 0;
-        line.material.opacity = 0.6 * visibility;
+        line.material.opacity = celestial ? 0.95 : 0.6 * visibility;
       }
       if (visibility > 0) {
+        const step = celestial ? (reverse ? -0.6 : 0.6) : 0.32;
         for (let j = 0; j < 80; j++) {
-          const past = sample((time + duration - j * 0.32) % duration);
+          const past = sample((time + duration - j * step) % duration);
           paths.forEach(({ point, coordinates }, i) => {
             if (i)
               point

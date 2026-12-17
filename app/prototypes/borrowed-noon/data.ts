@@ -67,6 +67,7 @@ export const events = [
 ];
 export const shots = [
   "Tour",
+  "Celestial",
   "System",
   "Orbit",
   "Clouds",
