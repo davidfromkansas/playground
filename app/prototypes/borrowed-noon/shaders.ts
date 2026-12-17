@@ -13,6 +13,9 @@ export const planet = `
 uniform sampler2D atlas;
 uniform float phase;
 uniform float temperature;
+uniform float life;
+uniform float frozen;
+uniform float eclipse;
 uniform vec3 stars[3];
 varying vec2 coords;
 varying vec3 surface;
@@ -24,10 +27,10 @@ void main() {
   float rock = texture2D(atlas, coords).r;
   float cloud = texture2D(atlas, coords + vec2(phase * 0.159155, 0.)).g;
   float land = smoothstep(.59,.604,rock);
-  float ice = smoothstep(.41,.57,abs(coords.y-.5)*1.25 + rock*.32 - temperature*.007);
+  float ice = smoothstep(.51,.64,abs(coords.y-.5)*1.07 + rock*.31 + frozen*.59);
   float heat = smoothstep(35.,130.,temperature);
   vec3 ocean = mix(vec3(.008,.045,.13),vec3(.025,.34,.39),smoothstep(.42,.61,rock));
-  vec3 ground = mix(vec3(.13,.25,.115),vec3(.64,.45,.29),smoothstep(.61,.88,rock));
+  vec3 ground = mix(mix(vec3(.31,.17,.086),vec3(.07,.32,.09),life),vec3(.64,.45,.29),smoothstep(.61,.88,rock));
   vec3 base = mix(ocean,ground,land);
   base = mix(base,vec3(.63,.85,.99)*(.45+rock),ice);
   base = mix(base,vec3(.9,.24,.048)*rock,heat);
@@ -45,6 +48,8 @@ void main() {
   float scatter = (.12 + ice*.24) * (.32 + .68*max(0.,dot(N,normalize(stars[0]-surface+eye*8.))));
   vec3 color = base*(.035 + light*1.7 + scatter) + glint*(1.-land)*.55;
   color += air * (pow(rim,3.)*.56 + pow(rim,12.)*1.6)*(.36+light);
+  float towns=smoothstep(.72,.83,texture2D(atlas,coords*4.).b)*land*(1.-smoothstep(.605,.69,rock));
+  color=color*(1.-eclipse*.84)+towns*life*(1.-smoothstep(.012,.24,light))*vec3(2.,.89,.28);
   gl_FragColor = vec4(color,1.);
   #include <colorspace_fragment>
 }`;
@@ -52,13 +57,15 @@ void main() {
 export const sun = `
 uniform sampler2D atlas;
 uniform vec3 tint;
+uniform float phase;
 varying vec2 coords;
 varying vec3 surface;
 varying vec3 n;
 void main() {
   float facing = max(dot(normalize(n),normalize(cameraPosition-surface)),0.);
-  vec3 grain = texture2D(atlas,coords).rgb;
-  gl_FragColor = vec4(tint * (.36 + facing*.85) * (.23+grain.b*1.35+grain.g*.6) + pow(facing,4.)*.35,1.);
+  vec3 grain = texture2D(atlas,coords+sin(coords.yx*51.+phase*19.)*.009).rgb;
+  float plasma=pow(grain.b+grain.g*.48,3.);
+  gl_FragColor = vec4(tint * (.48 + facing*.85) * (.39+plasma*2.2) + pow(facing,4.)*.35,1.);
   #include <colorspace_fragment>
 }`;
 
