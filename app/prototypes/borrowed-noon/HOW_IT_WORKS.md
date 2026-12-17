@@ -56,4 +56,6 @@ Loading blocks playback and thumbnail capture until the first draw. Texture fail
 
 ## File Structure
 
+`/p/borrowed-noon` uses the same component as the private route and requires no public API. The public share card uses `public/share/borrowed-noon.jpg` and `public/share/borrowed-noon.mp4` (29 seconds, 1080p H.264 with original stereo audio). The gated gallery uses a silent 960px loop and a triple-sunrise poster in `public/thumbnails/`. The film samples the scene at 30 fps with editorial time jumps and burned-in captions for muted playback.
+
 `page.tsx` mounts `Observatory.tsx`; `Timeline.tsx` holds transport controls. `types.ts` defines playback state. `data.ts` defines chapters and keys; `orbit.ts` interpolates them. `scene.ts` manages rendering, `shaders.ts` shades the world and suns using `world.png` from `bake.py`, and `landscape.ts` draws the atmosphere and terrain using `valley.png` from `valley.py`. `score.ts` synthesizes music. `metadata.json` registers the private gallery entry.
