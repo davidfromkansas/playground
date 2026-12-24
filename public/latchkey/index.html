@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apartment walkthrough</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>window.early = {}; for(const n of [Math.min(screen.width,screen.height)<700||matchMedia('(pointer:coarse)').matches ? 'start-phone.b64.json' : 'start.b64.json','scene.json']) (window.early[n] = fetch(n)).catch(()=>{}); // the room starts downloading before the scripts have arrived</script>
+<script defer src="three.min.js"></script>
+<script defer src="astc.js"></script>
+<script defer src="panel.js"></script>
+<script defer src="viewer.js"></script>
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#1a1613;color:#fff;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas:active{cursor:grabbing}
+#load{position:fixed;inset:0;display:grid;place-content:end center;padding:0 16px max(12vh,48px);background:#1a1613 center/cover no-repeat url(poster.jpg);transition:opacity .4s;text-align:center}
+#load::before{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(12,9,7,.78))}
+#load>*{position:relative}
+#load h1{font-size:30px;line-height:1.1;font-weight:600;margin:0 0 14px}
+#track{width:min(300px,78vw);height:4px;border-radius:2px;background:rgba(255,255,255,.28);margin:0 auto;overflow:hidden}
+#bar{height:100%;width:0;background:#fff}
+#msg{margin:10px 0 0;font-size:15px}
+#load.gone{opacity:0;pointer-events:none}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:6px;padding:12px max(12px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));pointer-events:none}
+nav button{pointer-events:auto;height:44px;padding:0 15px;border:0;border-radius:22px;background:rgba(24,19,16,.62);color:#fff;font:500 15px/1 inherit;font-family:inherit;cursor:pointer;white-space:nowrap;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+nav button[aria-pressed=true]{background:#fff;color:#1d1713}
+nav button:focus-visible,canvas:focus-visible{outline:3px solid #ffcf6b;outline-offset:-3px}
+#tip{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);width:max-content;padding:9px 16px;border-radius:20px;background:rgba(24,19,16,.62);font-size:15px;text-align:center;transition:opacity .6s;pointer-events:none}
+#stick{position:fixed;left:max(20px,env(safe-area-inset-left));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 66px);width:112px;height:112px;border-radius:50%;background:rgba(255,255,255,.16);border:1.5px solid rgba(255,255,255,.4);touch-action:none;display:none}
+#stick i{position:absolute;left:32px;top:32px;width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.82)}
+@media(pointer:coarse){#stick{display:block}}
+@media(max-width:430px){nav{gap:4px}nav button{padding:0 10px;font-size:14px}}
+@media(prefers-reduced-motion:reduce){#load,#tip{transition:none}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the apartment. Drag to look, arrow keys or W A S D to walk."></canvas>
+<div id="stick" aria-hidden="true" hidden><i></i></div>
+<div id="tip" hidden></div>
+<nav id="rooms" aria-label="Rooms" hidden></nav>
+<div id="load" role="status"><h1>Apartment walkthrough</h1><div id="track"><div id="bar"></div></div><p id="msg">Loading…</p></div>
+</body>
+</html>
