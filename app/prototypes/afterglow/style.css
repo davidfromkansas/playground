@@ -1,0 +1,56 @@
+.ag {
+  --ag-tissue: #f1c2b1;
+  --ag-shadowTint: #843e39;
+  --ag-accent: #87f7bf;
+  padding-block: 30px;
+  overflow-wrap: anywhere;
+}
+.ag-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
+  gap: 16px;
+}
+.ag-stage {
+  position: relative;
+  height: clamp(420px, 53vh, 650px);
+  background:
+    radial-gradient(var(--border) 0.7px, transparent 1px) center / 20px 20px,
+    radial-gradient(ellipse, var(--muted), var(--background) 74%);
+}
+.ag-chat {
+  height: calc(clamp(420px, 53vh, 650px) + 184px);
+}
+.ag-chat [data-slot="native-select-wrapper"] {
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .ag.shell {
+    width: calc(100% - 24px);
+    padding-block: 16px;
+  }
+  .ag-grid {
+    grid-template-columns: 100%;
+  }
+  .ag-stage {
+    height: 360px;
+  }
+  .ag-chat {
+    height: auto;
+    min-height: 390px;
+  }
+  .ag h1 {
+    font-size: 24px;
+  }
+}
+
+.ag h1 {
+  font-size: clamp(26px, 3vw, 42px);
+  margin: 0;
+  line-height: 1.1;
+}
+.ag-chat summary {
+  min-height: 44px;
+}
+.ag-stage select {
+  background: var(--card);
+}
