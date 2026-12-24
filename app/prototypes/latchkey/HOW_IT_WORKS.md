@@ -53,6 +53,7 @@ The room opens from a light 2–3 MB set (`scene.json`, `start*.b64.json`), then
 - **Reconnects:** the connection ends after 300 seconds at most and the page reconnects. A page in the background for a minute disconnects until it is looked at again.
 - **One instance:** visitors see the others on the same server instance. Vercel puts many connections on one instance, but does not promise it, and visitors on an old deployment do not meet those on a new one. Busy traffic needs a shared store such as Redis pub/sub.
 - **Drawing:** ghosts fade when you stand inside them, have no reflection, never block taps, and are skipped behind walls. With reduced motion they do not bob or ripple.
+- **On claude.ai:** the same `ghosts.js` runs on the original page, where it uses that page's own live room (`window.claude.use("room")`) instead of the WebSocket. That room admits only signed-in people the owner has invited.
 - **Local:** `next dev` cannot upgrade connections, so there are no ghosts there. The rest of the page is unaffected.
 
 `items.json` holds names, prices, sold tags and links, and can be edited directly. The geometry and picture files are generated outside this repository; replace them together, never one by one.

@@ -1,5 +1,5 @@
 'use strict';
-/* Other people in the apartment right now, as ghosts. Positions come and go over one WebSocket (app/api/latchkey/visitors);
+/* Other people in the apartment right now, as ghosts. Positions come and go live, see "connection" below;
    nobody has a name. Without a connection the page works as before, alone.
    Units as in viewer.js: metres, x and y on the floor plan, height up. */
 addEventListener('apartment:ready',()=>{
@@ -82,21 +82,31 @@ void main(){
     if(busy||(idle&&!calm&&t-drawn>60)){ drawn = t; A.redraw(); }
   }
 
-  /* ---------- connection ---------- */
-  let socket = null, wait = 1000, failed = 0, resting = 0, sent = '';
-  const report = ()=>{ if(socket?.readyState!==1) return; const text = JSON.stringify(A.out.on?null:[me.x,me.y,me.yaw,me.pitch].map(v=>Math.round(v*1000)/1000)); if(text!==sent){ sent = text; socket.send(text); } };
+  /* ---------- connection: on claude.ai the page's own live room, elsewhere a WebSocket ---------- */
+  const here = ()=>A.out.on?null:[me.x,me.y,me.yaw,me.pitch].map(v=>Math.round(v*1000)/1000); // null: looking at the building from outside
+  let tell = null, sent = '', resting = 0, away = false; // away: this page is in the background
+  const report = ()=>{ if(!tell) return; const at = away?null:here(), text = JSON.stringify(at); if(text!==sent){ sent = text; tell(at,text); } };
+  function room(r){
+    const ids = new Map(), fine = p=>Array.isArray(p)&&p.length===4&&p.every(Number.isFinite)&&p[0]>-3&&p[0]<5&&p[1]>-1&&p[1]<8&&Math.abs(p[3])<1.6; // others send this: check it
+    r.onPeers(({peers})=>{ const now = new Set();
+      for(const p of peers){ if(p.sameTab||p.kind!=='viewer'||!fine(p.presence.at)||now.size>=60) continue; if(!ids.has(p.peer)) ids.set(p.peer,ids.size+1); const id = ids.get(p.peer); now.add(id); hear(id,p.presence.at); }
+      for(const g of ghosts.values()) if(!now.has(g.id)) g.gone = true; count(); },()=>{ tell = null; for(const g of ghosts.values()) g.gone = true; count(); });
+    tell = at=>r.presence({at}).catch(()=>{});
+  }
+  let socket = null, wait = 1000, failed = 0;
   function connect(){
     if(socket) return; let s; try{ s = socket = new WebSocket(location.origin.replace(/^http/,'ws')+'/api/latchkey/visitors'); }catch(_){ return; }
-    s.onopen = ()=>{ sent = ''; report(); };
+    s.onopen = ()=>{ sent = ''; tell = (_,text)=>s.send(text); report(); };
     s.onmessage = e=>{ let m; try{ m = JSON.parse(e.data); }catch(_){ return; }
-      if(m.all){ wait = 1000; failed = 0; } if(m.all) for(const g of ghosts.values()) g.gone = true; // a new connection starts from the full list
+      if(m.all){ wait = 1000; failed = 0; for(const g of ghosts.values()) g.gone = true; } // a new connection starts from the full list
       for(const [id,...pose] of m.all||m.moved||[]) hear(id,pose); for(const id of m.gone||[]){ const g = ghosts.get(id); if(g) g.gone = true; } count(); };
-    s.onclose = ()=>{ if(socket!==s) return; socket = null; for(const g of ghosts.values()) g.gone = true; count();
+    s.onclose = ()=>{ if(socket!==s) return; socket = tell = null; for(const g of ghosts.values()) g.gone = true; count();
       if(document.hidden||++failed>8) return; setTimeout(connect,wait*(.7+.6*Math.random())); wait = Math.min(wait*2,30000); };
   }
-  setInterval(report,100);
-  // a page left in the background lets go after a minute, and comes back when it is looked at again
-  document.addEventListener('visibilitychange',()=>{ clearTimeout(resting); if(document.hidden) resting = setTimeout(()=>socket?.close(),60000); else{ failed = 0; wait = 1000; connect(); } });
-  addEventListener('pagehide',()=>socket?.close()); addEventListener('pageshow',e=>{ if(e.persisted) connect(); });
-  connect(); requestAnimationFrame(step);
+  const hosted = !!window.claude?.use; setInterval(report,100);
+  // a page left in the background steps out after a minute, and comes back when it is looked at again
+  document.addEventListener('visibilitychange',()=>{ clearTimeout(resting); if(document.hidden) resting = setTimeout(()=>{ away = true; report(); socket?.close(); },60000); else{ away = false; failed = 0; wait = 1000; if(!hosted) connect(); } });
+  addEventListener('pagehide',()=>socket?.close()); addEventListener('pageshow',e=>{ if(e.persisted&&!hosted) connect(); });
+  if(hosted) window.claude.use('room').then(r=>r&&room(r)).catch(()=>{}); else connect();
+  requestAnimationFrame(step);
 },{once:true});
