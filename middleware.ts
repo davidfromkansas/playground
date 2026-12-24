@@ -18,6 +18,12 @@ export async function middleware(req: NextRequest) {
     (publicSlugs as string[]).includes("run-diorama")
   )
     return NextResponse.next();
+  // A published Latchkey needs its room files and its live visitors.
+  if (
+    (path.startsWith("/latchkey/") || path.startsWith("/api/latchkey/")) &&
+    (publicSlugs as string[]).includes("latchkey")
+  )
+    return NextResponse.next();
   if (
     path.startsWith("/ingest/") ||
     path.startsWith("/p/") ||

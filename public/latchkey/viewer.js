@@ -744,7 +744,7 @@ async function start(){
   }
   }
   const world = {THREE:T,scene,camera:cam,renderer:gl,shared,pickable,BLOCK,power,motion,shove,aim,recapture:()=>{ probes.forEach((_,i)=>refresh(i)); dirty = 2; },redraw(){ dirty = 2; },
-    sharp,out,lampLight:key=>lamps.find(l=>l.key===key)?.load(),me,canStand,moved(){ mark(-1); dirty = 2; }};
+    sharp,out,lampLight:key=>lamps.find(l=>l.key===key)?.load(),me,canStand,barred,moved(){ mark(-1); dirty = 2; }};
   /* Full detail, nearest and in view first. Every piece ends up exactly as it was made; nothing here changes how the room works. */
   let rich = false, turn = Promise.resolve();
   const nextFrame = ()=>turn = turn.then(()=>new Promise(r=>document.hidden ? setTimeout(r,60) : requestAnimationFrame(()=>r()))); // one hand-over per frame, so looking around stays smooth
