@@ -1,0 +1,184 @@
+{
+  "desk": {
+    "name": "Jarvis Bamboo Standing Desk",
+    "description": "A sit-to-stand desk by Fully, sold by Herman Miller. The 60 × 30 inch bamboo top sits on a white steel frame, and a small paddle under the front edge raises or lowers it. It holds up to 350 pounds.",
+    "sale": {
+      "price": "$500",
+      "condition": "Used, Like New",
+      "url": "https://www.facebook.com/marketplace/item/2417941692297797/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        2.02,
+        0.742,
+        -6.08
+      ]
+    }
+  },
+  "monitor": {
+    "name": "Dell UltraSharp 32 4K USB-C Hub Monitor",
+    "description": "Model U3223QE. A 31.5 inch 4K monitor with an IPS Black panel, which gives deeper blacks than a regular IPS screen. One USB-C cable carries video, data and up to 90 W of laptop charging, and its built-in hub adds USB ports and wired internet.",
+    "sale": {
+      "price": "$450",
+      "condition": "Like New",
+      "url": "https://www.facebook.com/marketplace/item/2326642321588731/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace"
+    }
+  },
+  "can": {
+    "name": "Semi-Round Step Can, 60L",
+    "description": "A pedal trash can by simplehuman in brushed stainless steel. It holds 60 liters (15.9 gallons), and its flat back sits flush against the wall. The lid closes slowly and quietly, and a steel rim keeps the liner hidden and in place.",
+    "sale": {
+      "price": "$90",
+      "condition": "Like New",
+      "url": "https://www.facebook.com/marketplace/item/1158793240353320/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace"
+    }
+  },
+  "nespresso": {
+    "name": "Nespresso Vertuo Next Premium",
+    "description": "A pod coffee and espresso machine made by De'Longhi, in black with rose gold trim. It reads the barcode on each capsule, spins it to brew, and makes five cup sizes, from a 1.35 oz espresso to a 14 oz Alto. It sits on a glass-topped drawer that stores the capsules.",
+    "sale": {
+      "price": "$50",
+      "condition": "Like New",
+      "url": "https://www.facebook.com/marketplace/item/1157018607038942/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace"
+    }
+  },
+  "microwave": {
+    "name": "Proctor Silex 0.9 Cu Ft Microwave",
+    "description": "Model PSCMB809BK. A 900-watt countertop microwave in gloss black, with a chrome ring around its clock. One-touch buttons cover potatoes, popcorn, pizza, drinks, frozen dinners and reheating. Keys 1 to 6 are express cook buttons, and +30 Sec. adds a little more time.",
+    "sale": {
+      "price": "$20",
+      "condition": "Used, Good",
+      "url": "https://www.facebook.com/marketplace/item/1479208663740027/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        -0.455,
+        1.88,
+        -5.22
+      ]
+    }
+  },
+  "purifier": {
+    "name": "Bissell air320 Air Purifier",
+    "description": "Model 2768A. A white air purifier with a charcoal woven front and walnut-toned legs. It draws air in at the front, cleans it with HEPA and carbon filters, and sends it out through the grille on top. The dial turns it on and sets the fan speed, or auto mode adjusts the speed to the air in the room. The small display shows an air quality number, where 002 is the cleanest.",
+    "sale": {
+      "price": "$75",
+      "sold": true
+    }
+  },
+  "bed": {
+    "name": "Queen Bed Frame + Beautyrest Mattress",
+    "description": "A low platform bed in two parts. The black steel frame has a 37 inch headboard with a warm wood panel, and its wood slats mean no box spring is needed. On top is a Beautyrest BR800 Plush Pillow Top, 13.5 inches tall, with 800 individually wrapped coils and a gel memory foam pad for lower back support. Both are included.",
+    "sale": {
+      "price": "$500",
+      "condition": "Used, Good",
+      "url": "https://www.facebook.com/marketplace/item/1116284878111063/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace"
+    }
+  },
+  "lamp": {
+    "name": "Brightech Trilage Arc Floor Lamp",
+    "description": "A tall arc lamp with three linen drum shades on slim, dark bronze arms. Each arm turns on its own, so the light can spread out or gather in one spot. A switch on the pole lights one, two or all three shades, and a heavy black marble base keeps it steady.",
+    "sale": {
+      "price": "$80",
+      "condition": "Used, Like New",
+      "url": "https://www.facebook.com/marketplace/item/976769508649758/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace"
+    }
+  },
+  "logan": {
+    "name": "Logan Arc Floor Lamp",
+    "description": "An arching floor lamp by Brightech in brushed antique brass. A 17 inch linen drum shade hangs from the end of the arm, and a heavy black marble base with white veins keeps it steady. The arm slides in and out and locks with a small thumb screw, and a foot switch on the clear cord turns it on.",
+    "sale": {
+      "price": "$50",
+      "condition": "Used, Like New",
+      "url": "https://www.facebook.com/marketplace/item/1693103375768196/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        1.505,
+        1.997,
+        -0.7725
+      ]
+    }
+  },
+  "couch": {
+    "name": "Slipcovered Three-Seat Sofa",
+    "description": "A long, low sofa in a soft stretch slipcover the color of oatmeal, about 7 feet wide. The cover gathers into loose folds along the back and gives it a relaxed, lived-in look. It has one long seat cushion, sloping arms and slim metal legs.",
+    "sale": {
+      "price": "Free",
+      "condition": "Used, Good",
+      "url": "https://www.facebook.com/marketplace/item/1118138004597262/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        2.49,
+        0.93,
+        -2.66
+      ]
+    }
+  },
+  "chair": {
+    "name": "Herman Miller Aeron Chair",
+    "description": "An office chair designed by Bill Stumpf and Don Chadwick, first sold in 1994. Instead of foam, the seat and back are a stretchy woven mesh that lets air through and spreads your weight. The arms adjust, and the frame tilts and rolls on a five-star base.",
+    "sale": {
+      "price": "$400",
+      "condition": "Used, Like New",
+      "url": "https://www.facebook.com/marketplace/item/2243192429948991/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        2.24,
+        1.107,
+        -4.93
+      ],
+      "ride": "spin"
+    }
+  },
+  "keyboard": {
+    "name": "Logitech MX Keys S",
+    "description": "A slim, full-size wireless keyboard with a number pad. Each key has a shallow round dip that fits your fingertip, and the keys light up as your hands come near. It pairs with up to three computers, and a full charge lasts up to 10 days, or 5 months with the lights off.",
+    "sale": {
+      "price": "$50",
+      "sold": true,
+      "tag": [
+        2.345,
+        0.742,
+        -5.806
+      ]
+    }
+  },
+  "mouse": {
+    "name": "Logitech MX Master 3",
+    "description": "A wireless mouse shaped for the right hand, with a ridged rest for your thumb. The metal wheel on top can scroll 1,000 lines in a second, and a second wheel by the thumb scrolls sideways. It works on almost any surface, and it can switch between three computers.",
+    "sale": {
+      "price": "$25",
+      "sold": true
+    }
+  },
+  "kettle": {
+    "name": "Cosori Electric Gooseneck Kettle",
+    "description": "Model CO108-NK, 0.8 liters, in matte black. The slim curved spout pours slowly and precisely, which suits pour-over coffee and tea. Five buttons heat the water to a set temperature, from 170°F for white tea to 212°F for a full boil, and Hold Temp keeps it warm for up to 60 minutes."
+  },
+  "dining": {
+    "name": "JOKKMOKK Table and 4 Chairs",
+    "description": "The price covers the table and all four chairs. A dining set by IKEA in solid pine with a warm antique stain. The table is 118 × 74 cm (46½ × 29⅛ inches), its top joined from narrow boards that show off the knots. The four matching chairs have gently curved ladder backs and tuck in around it.",
+    "sale": {
+      "price": "$150",
+      "condition": "Used, Good",
+      "url": "https://www.facebook.com/marketplace/item/2354565785367767/?mibextid=6ojiHh",
+      "site": "Facebook Marketplace",
+      "tag": [
+        0.5,
+        1.09,
+        -4.5
+      ]
+    }
+  },
+  "airfryer": {
+    "name": "Instant Pot Vortex Plus 10QT Air Fryer Oven",
+    "description": "A 7-in-1 countertop oven in black and brushed stainless steel. It air fries, roasts, broils, bakes, reheats, dehydrates and turns a rotisserie basket. The 10-quart oven serves up to 6, and the big front window and inside light let you check on food without opening the door.",
+    "sale": {
+      "price": "$25",
+      "sold": true
+    }
+  }
+}

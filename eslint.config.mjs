@@ -8,6 +8,8 @@ const config = [
       "dist/**",
       ".open-next/**",
       "next-env.d.ts",
+      // Ported walkthrough page, kept identical to its source.
+      "public/latchkey/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
