@@ -61,3 +61,4 @@ The page shows a message when WebGL, the 3D library or the room files fail. If a
 
 - `page.tsx`, `walkthrough.tsx`, `types.ts`, `data.ts`: the wrapper
 - `public/latchkey/`: the walkthrough page and its files (about 90 MB, excluded from ESLint)
+- `public/thumbnails/latchkey.mp4` and `latchkey-poster.webp`: the gallery card's silent 33-second demo and its still. The source film is vertical, so it sits on a blurred copy of itself to fill the wide card. It is 1280px wide to keep the vertical picture sharp
